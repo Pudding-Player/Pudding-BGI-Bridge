@@ -2263,7 +2263,7 @@
   },
   "bgi.prepare_js_group": {
     "group": "scheduler",
-    "summary": "用已安装 JS 脚本的BetterGI构造器与真实设置定义建立单任务配置组，不执行脚本。",
+    "summary": "用已安装 JS 的设置定义创建配置组，或按当前文件版本更新现有组中的目标脚本参数。",
     "readOnly": false,
     "destructive": false,
     "effect": "hostCommand",
@@ -2283,12 +2283,17 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 160,
-          "description": "可选；缺省时按脚本 manifest.Name 自动取简短自然名。给出时必须是有效文件名，按用户原话或目标取如“莉奈娅挖矿”，不拼目录、作者、时间或参数。"
+          "description": "缺省时按脚本 manifest.Name 命名；更新时用已读取的精确组名。"
         },
         "settings": {
           "type": "object",
           "maxProperties": 100,
-          "description": "来自脚本 settingsUi 定义的参数值；省略时沿用脚本默认值。"
+          "description": "来自本机脚本设置定义；新建时补齐默认值，更新时只改这些键。"
+        },
+        "expectedSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{64}$",
+          "description": "只在更新已有组时提供，来自 bgi.user.read 返回的文件版本。"
         }
       },
       "required": [
@@ -2298,7 +2303,7 @@
     },
     "outputSchema": {
       "type": "object",
-      "description": "prepared=true 返回实际 groupName，之后使用 run_script_group。",
+      "description": "prepared=true、verified=true 表示已回读当前配置。",
       "properties": {
         "prepared": {
           "type": "boolean",
@@ -2308,35 +2313,59 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "实际运行入口参数。"
+          "description": "实际配置组名称。"
         },
         "reused": {
           "type": "boolean",
-          "description": "是否复用相同内容配置组。"
+          "description": "是否复用已满足的配置组。"
+        },
+        "updated": {
+          "type": "boolean",
+          "description": "是否更新了现有组。"
+        },
+        "sha256": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "保存后的配置组版本。"
+        },
+        "verified": {
+          "type": "boolean",
+          "description": "组内容和目标脚本参数已回读。"
+        },
+        "verificationScope": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "configReadBack。"
         }
       },
       "required": [
         "prepared",
         "groupName",
-        "reused"
+        "reused",
+        "updated",
+        "sha256",
+        "verified",
+        "verificationScope"
       ],
       "additionalProperties": true
     },
     "guide": {
-      "title": "准备 JS 配置组",
-      "purpose": "用已安装 JS 脚本的BetterGI构造器与真实设置定义建立单任务配置组，不执行脚本。",
+      "title": "保存 JS 配置组",
+      "purpose": "用已安装 JS 的设置定义创建配置组，或按当前文件版本更新现有组中的目标脚本参数。",
       "whenToUse": [
-        "用户要求运行已安装或刚订阅的 JS，且没有可复用配置组时。"
+        "用户要求配置已安装或刚订阅的 JS，或为明确要求的运行准备入口。"
       ],
       "preconditions": [
         "folderName 来自 JsScript；先读取 manifest、settingsUi 和 README；settings 只填写已定义参数。groupName 依据用户目标直接取简短自然名，如“莉奈娅挖矿”“兽怪暴徒”；不拼目录、作者、时间或参数长句，不为命名再次提问，缺省时自动生成。"
       ],
       "sideEffects": [
-        "新建一个配置组，已有不同内容的同名组不覆盖。"
+        "创建配置组；有 expectedSha256 时仅更新唯一匹配脚本的指定设置。"
       ],
-      "resultMeaning": "prepared=true 返回实际 groupName，之后使用 run_script_group。",
-      "verification": "prepared 只表示配置准备完成，用户要求运行时继续执行。",
-      "rollback": "可删除生成的配置组，脚本保留。",
+      "resultMeaning": "prepared=true、verified=true 表示已回读当前配置。",
+      "verification": "用户只要求配置时，完成保存后结束。",
+      "rollback": "已有组的其余参数与任务保留。",
       "examples": [],
       "documentationSource": "bridge-stable-operation",
       "sourceReference": null
@@ -4011,6 +4040,10 @@
           "type": "boolean",
           "description": "宿主是否接受本次运行交接。"
         },
+        "foregroundFocused": {
+          "type": "boolean",
+          "description": "派发时原神窗口已取得前台键盘焦点。"
+        },
         "executed": {
           "type": "boolean",
           "description": "宿主方法是否已返回；不是业务全部成功标记。"
@@ -4042,6 +4075,7 @@
         "groupName",
         "resolved",
         "accepted",
+        "foregroundFocused",
         "executed",
         "executionMode",
         "verified",
@@ -4147,6 +4181,10 @@
           "type": "boolean",
           "description": "宿主是否接受整份计划。"
         },
+        "foregroundFocused": {
+          "type": "boolean",
+          "description": "派发时原神窗口已取得前台键盘焦点。"
+        },
         "executed": {
           "type": "boolean",
           "description": "宿主方法是否已返回；不是业务全部成功标记。"
@@ -4201,6 +4239,7 @@
         "closeGameAfter",
         "resolved",
         "accepted",
+        "foregroundFocused",
         "executed",
         "executionMode",
         "verified",
@@ -4246,7 +4285,7 @@
   },
   "bgi.search_script_repository": {
     "group": "repository",
-    "summary": "按脚本标题或功能词搜索当前中央仓库索引，包括未订阅脚本；返回精确内容路径，不搜索BetterGI设置。",
+    "summary": "按脚本标题或功能词搜索中央仓库索引。refreshIfStale 允许目标未命中时检查陈旧索引，只刷新索引缓存。",
     "readOnly": true,
     "destructive": false,
     "effect": "readOnly",
@@ -4272,6 +4311,10 @@
             "tcg"
           ],
           "default": "all"
+        },
+        "refreshIfStale": {
+          "type": "boolean",
+          "description": "已知精确目标在旧索引未命中时，允许自动刷新索引后重查；不更新订阅。"
         },
         "offset": {
           "type": "integer",
@@ -4311,6 +4354,12 @@
           },
           "description": "候选脚本。"
         },
+        "indexFreshness": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "current、stale、checked、refreshFailed 或 refreshInProgress。"
+        },
         "nextOffset": {
           "description": "下一页位置，无下一页为 null。"
         }
@@ -4318,13 +4367,14 @@
       "required": [
         "source",
         "total",
-        "items"
+        "items",
+        "indexFreshness"
       ],
       "additionalProperties": true
     },
     "guide": {
       "title": "检索中央脚本仓库",
-      "purpose": "按脚本标题或功能词搜索当前中央仓库索引，包括未订阅脚本；返回精确内容路径，不搜索BetterGI设置。",
+      "purpose": "按脚本标题或功能词搜索中央仓库索引。refreshIfStale 允许目标未命中时检查陈旧索引，只刷新索引缓存。",
       "whenToUse": [
         "解释脚本参数、实际执行逻辑或排查源码时，包括脚本尚未订阅的情况。"
       ],
@@ -4880,7 +4930,7 @@
         },
         "ready": {
           "type": "boolean",
-          "description": "返回时是否已可截图并执行游戏动作。"
+          "description": "是否已可截图并执行游戏动作。"
         },
         "stillLoading": {
           "type": "boolean",
@@ -4899,9 +4949,13 @@
         "runtime": {
           "description": "启动后的截图、窗口和独立任务状态。"
         },
+        "foregroundFocused": {
+          "type": "boolean",
+          "description": "启动确认时原神窗口已取得前台键盘焦点。"
+        },
         "verified": {
           "type": "boolean",
-          "description": "只核验观察到游戏或截图器已启动。"
+          "description": "已核验启动确认时的游戏窗口及键盘焦点。"
         },
         "verificationScope": {
           "type": "string",
@@ -4924,6 +4978,7 @@
         "elapsedMs",
         "note",
         "runtime",
+        "foregroundFocused",
         "verified",
         "verificationScope",
         "verificationReason"
@@ -5104,7 +5159,7 @@
         "记录订阅并导入所选资源；未订阅的同路径本地资源不覆盖。"
       ],
       "resultMeaning": "installed=true 且各目标已在 User 中存在才表示准备完成。",
-      "verification": "订阅完成后准备配置组并运行；不把准备当作执行完成。",
+      "verification": "按当前目标决定是否准备配置组。安装回执只核验所选资源与订阅记录。",
       "rollback": "不自动删除已有资源。",
       "examples": [],
       "documentationSource": "bridge-stable-operation",

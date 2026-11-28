@@ -1,5 +1,7 @@
 using System.Collections;
+using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using BgiBridge.Bgi;
 using BgiBridge.Catalog;
 using BgiBridge.Protocol;
@@ -11,18 +13,20 @@ public static class ScriptRepositoryTools
 {
     private const string PreferredType = "BetterGenshinImpact.Core.Script.ScriptRepoUpdater";
     private const string ManualUpdateMethod = "ManualUpdateSubscribedScripts";
+    private static readonly SemaphoreSlim IndexRefreshGate = new(1);
+    private static readonly Dictionary<string, (DateTimeOffset CheckedAt, string Status)> IndexChecks = new(StringComparer.OrdinalIgnoreCase);
 
     public static void Register(MethodRegistry registry)
     {
         RegisterReader(registry, "bgi.search_script_repository", "检索中央脚本仓库",
-            "按脚本标题或功能词搜索当前中央仓库索引，包括未订阅脚本；返回精确内容路径，不搜索宿主设置。", Search);
+            "按脚本标题或功能词搜索中央仓库索引。refreshIfStale 允许目标未命中时检查陈旧索引，只刷新索引缓存。", Search);
         RegisterReader(registry, "bgi.read_script_repository_file", "读取中央仓库文件",
             "直接读取中央 Git 仓库中的 README、settings、manifest、JS 与模块源码；未订阅文件同样可读，不检出、不订阅、不执行。支持行号分页和关键词上下文。", Read);
         const string subscribeId = "bgi.subscribe_script_resources";
         var subscribeGuide = new AgentGuide("订阅仓库资源", "按精确中央仓库路径导入路线或脚本，调用 BetterGI 的订阅器，不手工重写 JSON。",
             ["已从仓库结果选择完整父目录或脚本，需要安装到 User 后运行。"], ["桥已连接；paths 来自仓库实际结果。"],
             ["记录订阅并导入所选资源；未订阅的同路径本地资源不覆盖。"], "installed=true 且各目标已在 User 中存在才表示准备完成。",
-            "订阅完成后准备配置组并运行；不把准备当作执行完成。", "不自动删除已有资源。", [], "bridge-stable-operation");
+            "按当前目标决定是否准备配置组。安装回执只核验所选资源与订阅记录。", "不自动删除已有资源。", [], "bridge-stable-operation");
         registry.Register(subscribeId, "repository", subscribeGuide.Purpose, Subscribe,
             readOnly: false, destructive: true, inputSchema: AgentSchemas.Input(subscribeId), guide: subscribeGuide);
         const string id = "bgi.update_subscribed_scripts";
@@ -67,20 +71,64 @@ public static class ScriptRepositoryTools
             ?? throw BridgeException.Missing("无法取得中央仓库读取器实例。"));
     }
 
-    private static Task<object?> Search(JsonElement arguments, CancellationToken cancellation)
+    private static async Task<object?> Search(JsonElement arguments, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
-        var (type, _) = Reader();
+        var (type, updater) = Reader();
         var root = Reflect.CallStatic(type, "get_CenterRepoPath") as string
             ?? throw BridgeException.Missing("无法取得当前渠道的中央仓库路径。");
         var indexPath = Path.Combine(root, "repo.json");
-        if (!File.Exists(indexPath))
-            throw BridgeException.NotFound("中央仓库索引尚未下载；刷新中央仓库后再查询，不需要订阅脚本。");
-        var result = ScriptRepositoryReader.Search(File.ReadAllText(indexPath), arguments.GetProperty("query").GetString()!,
-            arguments.TryGetProperty("category", out var category) ? category.GetString()! : "all",
-            arguments.TryGetProperty("offset", out var offset) ? offset.GetInt32() : 0,
-            arguments.TryGetProperty("limit", out var limit) ? limit.GetInt32() : 8);
-        return Task.FromResult<object?>(result);
+        var query = arguments.GetProperty("query").GetString()!;
+        var category = arguments.TryGetProperty("category", out var filter) ? filter.GetString()! : "all";
+        var offset = arguments.TryGetProperty("offset", out var page) ? page.GetInt32() : 0;
+        var limit = arguments.TryGetProperty("limit", out var count) ? count.GetInt32() : 8;
+        JsonObject? ReadIndex() => File.Exists(indexPath)
+            ? JsonSerializer.SerializeToNode(ScriptRepositoryReader.Search(File.ReadAllText(indexPath), query, category, offset, limit))!.AsObject()
+            : null;
+        var result = ReadIndex();
+        var indexTime = result?["repositoryTime"]?.GetValue<string>();
+        var stale = !DateTimeOffset.TryParseExact(indexTime, "yyyyMMddHHmmss", CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal, out var timestamp) || DateTimeOffset.UtcNow - timestamp > TimeSpan.FromDays(1);
+        var freshness = stale ? "stale" : "current";
+        if (offset == 0 && (result?["total"]?.GetValue<int>() ?? 0) == 0 && stale
+            && arguments.TryGetProperty("refreshIfStale", out var refresh) && refresh.ValueKind == JsonValueKind.True)
+        {
+            try
+            {
+                freshness = await RefreshIndexOnMiss(type, updater, indexPath, cancellation)
+                    .WaitAsync(TimeSpan.FromSeconds(20), cancellation).ConfigureAwait(false);
+            }
+            catch (TimeoutException) { freshness = "refreshInProgress"; }
+            if (freshness == "checked") result = ReadIndex();
+        }
+        result ??= new JsonObject { ["source"] = "centralRepository", ["category"] = category,
+            ["query"] = query, ["total"] = 0, ["items"] = new JsonArray(), ["indexMissing"] = true };
+        result["indexFreshness"] = freshness;
+        return result;
+    }
+
+    private static async Task<string> RefreshIndexOnMiss(Type type, object updater, string indexPath, CancellationToken cancellation)
+    {
+        await IndexRefreshGate.WaitAsync(cancellation).ConfigureAwait(false);
+        try
+        {
+            if (IndexChecks.TryGetValue(indexPath, out var last)
+                && DateTimeOffset.UtcNow - last.CheckedAt < TimeSpan.FromMinutes(last.Status == "checked" ? 60 : 2))
+                return last.Status;
+            var status = "refreshFailed";
+            try
+            {
+                var changed = await RefreshRepository(type, updater, cancellation).ConfigureAwait(false);
+                if (changed is not null && File.Exists(indexPath)) status = "checked";
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                System.Diagnostics.Trace.TraceWarning("BGI repository index refresh failed: {0}", error.GetType().Name);
+            }
+            IndexChecks[indexPath] = (DateTimeOffset.UtcNow, status);
+            return status;
+        }
+        finally { IndexRefreshGate.Release(); }
     }
 
     private static Task<object?> Read(JsonElement arguments, CancellationToken cancellation)
@@ -129,7 +177,11 @@ public static class ScriptRepositoryTools
             }).ConfigureAwait(false);
         var failures = paths.Where(path => !File.Exists(InstalledPath(path)) && !Directory.Exists(InstalledPath(path))).ToArray();
         if (failures.Length > 0) throw BridgeException.Failed($"订阅返回后目标仍缺失：{string.Join("、", failures)}");
-        return new { installed = true, paths, importedPaths = missing.ToArray() };
+        var subscriptions = CurrentSubscriptions(type);
+        var verified = paths.All(path => subscriptions.Contains(path, StringComparer.OrdinalIgnoreCase));
+        return new { installed = true, paths, importedPaths = missing.ToArray(), verified,
+            verificationScope = "resourcePresence",
+            verificationReason = verified ? "已回读目标资源和订阅记录。" : "目标资源已存在，订阅记录未全部核验。" };
     }
 
     internal static string InstalledPath(string path)
@@ -162,7 +214,13 @@ public static class ScriptRepositoryTools
 
         var repositoryChanged = await RefreshRepository(type, updater, cancellation).ConfigureAwait(false);
         if (mode == "repositoryOnly")
-            return new { mode, repositoryChanged, updatedPaths = Array.Empty<string>(), completed = true };
+        {
+            var root = Reflect.CallStatic(type, "get_CenterRepoPath") as string;
+            var verified = repositoryChanged is not null && root is not null && File.Exists(Path.Combine(root, "repo.json"));
+            return new { mode, repositoryChanged, updatedPaths = Array.Empty<string>(), completed = true, verified,
+                verificationScope = "repositoryIndex",
+                verificationReason = verified ? "已检查中央仓库并确认索引存在。" : "更新器返回后未核验中央仓库索引。" };
+        }
 
         if (mode != "selected")
             throw BridgeException.InvalidArgument("mode 必须是 repositoryOnly、selected 或 all。");

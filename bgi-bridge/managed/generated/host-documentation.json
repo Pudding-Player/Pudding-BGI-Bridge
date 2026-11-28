@@ -147617,7 +147617,8 @@
               "type": "int",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "超时时间（毫秒）"
             }
           ],
           "isStatic": false,
@@ -147639,7 +147640,8 @@
               "type": "int",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "重试间隔（毫秒）"
             }
           ],
           "isStatic": false,
@@ -147661,7 +147663,8 @@
               "type": "dynamic",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "JS 回调函数"
             }
           ],
           "isStatic": false,
@@ -152975,14 +152978,16 @@
               "type": "string?",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "采集物名称"
             },
             {
               "name": "specialActions",
               "type": "List<string?>",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "特殊动作"
             }
           ],
           "isStatic": false,
@@ -154247,7 +154252,8 @@
               "type": "ImageRegion",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "图像"
             }
           ],
           "isStatic": false,
@@ -155293,7 +155299,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "在 `\\User\\AutoPathing` 目录下获取文件"
             }
           ],
           "isStatic": false,
@@ -155315,7 +155322,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "相对于 User\\AutoPathing 的路径"
             }
           ],
           "isStatic": false,
@@ -155337,7 +155345,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "相对于 User\\AutoPathing 的路径"
             }
           ],
           "isStatic": false,
@@ -155359,7 +155368,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "相对于 User\\AutoPathing 的路径"
             }
           ],
           "isStatic": false,
@@ -155381,7 +155391,8 @@
               "type": "string",
               "optional": true,
               "defaultValue": "\"./\"",
-              "modifier": ""
+              "modifier": "",
+              "description": "相对于 User\\AutoPathing 的子目录路径，默认为相对根目录"
             }
           ],
           "isStatic": false,
@@ -155403,7 +155414,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "相对于 User\\AutoPathing 的文件路径"
             }
           ],
           "isStatic": false,
@@ -155436,7 +155448,8 @@
               "type": "int",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "数组维度"
             }
           ],
           "isStatic": false,
@@ -155507,7 +155520,8 @@
               "type": "RealtimeTimer",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "实时任务触发器"
             }
           ],
           "isStatic": false,
@@ -155594,14 +155608,16 @@
               "type": "SoloTask",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "支持的任务名称: - AutoGeniusInvokation: 启动自动七圣召唤任务 - AutoWood: 启动自动伐木任务 - AutoFight: 启动自动战斗任务 - AutoDomain: 启动自动秘境任务"
             },
             {
               "name": "customCt",
               "type": "CancellationToken?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "自定义取消令牌，允许从JS控制任务取消"
             }
           ],
           "isStatic": false,
@@ -155651,14 +155667,16 @@
               "type": "AutoDomainParam",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "秘境任务参数"
             },
             {
               "name": "customCt",
               "type": "CancellationToken?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "自定义取消令牌"
             }
           ],
           "isStatic": false,
@@ -155680,14 +155698,16 @@
               "type": "AutoBossParam",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "自动首领讨伐任务参数"
             },
             {
               "name": "customCt",
               "type": "CancellationToken?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "自定义取消令牌"
             }
           ],
           "isStatic": false,
@@ -155709,14 +155729,16 @@
               "type": "AutoFightParam",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "战斗任务参数"
             },
             {
               "name": "customCt",
               "type": "CancellationToken?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "自定义取消令牌"
             }
           ],
           "isStatic": false,
@@ -155738,21 +155760,24 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "策略字符串，支持逗号/换行/分号分隔指令，可选角色名前缀"
             },
             {
               "name": "avatarName",
               "type": "string?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "指定操作的角色名（可选，不指定则操作当前角色）"
             },
             {
               "name": "customCt",
               "type": "CancellationToken?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "自定义取消令牌"
             }
           ],
           "isStatic": false,
@@ -155774,14 +155799,16 @@
               "type": "AutoLeyLineOutcropParam",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "自动地脉花任务参数"
             },
             {
               "name": "customCt",
               "type": "CancellationToken?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "自定义取消令牌"
             }
           ],
           "isStatic": false,
@@ -155803,14 +155830,16 @@
               "type": "AutoStygianOnslaughtParam",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "自动幽境危战任务参数"
             },
             {
               "name": "customCt",
               "type": "CancellationToken?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "自定义取消令牌"
             }
           ],
           "isStatic": false,
@@ -155832,14 +155861,16 @@
               "type": "CountInventoryItemParam",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "背包物品计数参数。"
             },
             {
               "name": "customCt",
               "type": "CancellationToken?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "自定义取消令牌。"
             }
           ],
           "isStatic": false,
@@ -156129,21 +156160,24 @@
               "type": "double",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "目标X坐标"
             },
             {
               "name": "y",
               "type": "double",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "目标Y坐标"
             },
             {
               "name": "forceCountry",
               "type": "string?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "强制指定移动大地图时先切换的国家，默认为null"
             }
           ],
           "isStatic": false,
@@ -156165,21 +156199,24 @@
               "type": "double",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "目标X坐标。"
             },
             {
               "name": "y",
               "type": "double",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "目标Y坐标。"
             },
             {
               "name": "forceCountry",
               "type": "string?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "强制指定移动大地图时先切换的国家，默认为null。"
             }
           ],
           "isStatic": false,
@@ -156201,21 +156238,24 @@
               "type": "int",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "目标X坐标"
             },
             {
               "name": "y",
               "type": "int",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "目标Y坐标"
             },
             {
               "name": "mapName",
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "指定要移动的大地图"
             },
             {
               "name": "forceCountry",
@@ -156258,7 +156298,8 @@
               "type": "double",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "目标缩放等级，范围 1.0-6.0"
             }
           ],
           "isStatic": false,
@@ -156308,7 +156349,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "大地图名称"
             }
           ],
           "isStatic": false,
@@ -156380,14 +156422,16 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "大地图名称"
             },
             {
               "name": "cacheTimeMs",
               "type": "int",
               "optional": true,
               "defaultValue": "900",
-              "modifier": ""
+              "modifier": "",
+              "description": "缓存时间，单位毫秒，默认900ms"
             }
           ],
           "isStatic": false,
@@ -156445,21 +156489,24 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "大地图名称"
             },
             {
               "name": "x",
               "type": "float",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "世界坐标x"
             },
             {
               "name": "y",
               "type": "float",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "世界坐标y"
             }
           ],
           "isStatic": false,
@@ -156481,7 +156528,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "队伍界面自定义的队伍名称"
             }
           ],
           "isStatic": false,
@@ -156503,35 +156551,40 @@
               "type": "string",
               "optional": true,
               "defaultValue": "\"\"",
-              "modifier": ""
+              "modifier": "",
+              "description": "1 号位角色名。"
             },
             {
               "name": "slot2",
               "type": "string",
               "optional": true,
               "defaultValue": "\"\"",
-              "modifier": ""
+              "modifier": "",
+              "description": "2 号位角色名。"
             },
             {
               "name": "slot3",
               "type": "string",
               "optional": true,
               "defaultValue": "\"\"",
-              "modifier": ""
+              "modifier": "",
+              "description": "3 号位角色名。"
             },
             {
               "name": "slot4",
               "type": "string",
               "optional": true,
               "defaultValue": "\"\"",
-              "modifier": ""
+              "modifier": "",
+              "description": "4 号位角色名。"
             },
             {
               "name": "usePhysicalSlots",
               "type": "bool",
               "optional": true,
               "defaultValue": "true",
-              "modifier": ""
+              "modifier": "",
+              "description": "是否将 slot1-slot4 解释为队伍物理槽位；false 时按当前玩家可控角色顺序解释。"
             }
           ],
           "isStatic": false,
@@ -156581,21 +156634,24 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "选项文本"
             },
             {
               "name": "skipTimes",
               "type": "int",
               "optional": true,
               "defaultValue": "10",
-              "modifier": ""
+              "modifier": "",
+              "description": "跳过次数"
             },
             {
               "name": "isOrange",
               "type": "bool",
               "optional": true,
               "defaultValue": "false",
-              "modifier": ""
+              "modifier": "",
+              "description": "是否为橙色选项"
             }
           ],
           "isStatic": false,
@@ -156645,7 +156701,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "国家名称"
             }
           ],
           "isStatic": false,
@@ -156667,7 +156724,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "国家名称"
             }
           ],
           "isStatic": false,
@@ -156689,7 +156747,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "国家名称"
             }
           ],
           "isStatic": false,
@@ -156711,28 +156770,32 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "目标成品材料名。"
             },
             {
               "name": "quantity",
               "type": "int",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "目标合成个数，必须大于 0。"
             },
             {
               "name": "materialType",
               "type": "string?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "材料筛选类型；为空时从物品模型 CSV 中读取。"
             },
             {
               "name": "bonusType",
               "type": "string?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "合成加成角色类型，可为“概率返还素材”或“概率额外产出”；为空时不切换加成。"
             }
           ],
           "isStatic": false,
@@ -156818,21 +156881,24 @@
               "type": "int",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "目标小时(0-24)"
             },
             {
               "name": "minute",
               "type": "int",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "目标分钟(0-59)"
             },
             {
               "name": "skip",
               "type": "bool",
               "optional": true,
               "defaultValue": "false",
-              "modifier": ""
+              "modifier": "",
+              "description": "是否跳过动画（默认为否）"
             }
           ],
           "isStatic": false,
@@ -156854,21 +156920,24 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "目标小时(0-24的字符类型)"
             },
             {
               "name": "minute",
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "目标分钟(0-59的字符类型)"
             },
             {
               "name": "skip",
               "type": "bool",
               "optional": true,
               "defaultValue": "false",
-              "modifier": ""
+              "modifier": "",
+              "description": "是否跳过动画（默认为否）"
             }
           ],
           "isStatic": false,
@@ -157472,14 +157541,16 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "窗口ID"
             },
             {
               "name": "enabled",
               "type": "bool",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "true=点击穿透，false=可交互"
             }
           ],
           "isStatic": false,
@@ -157501,7 +157572,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "窗口ID"
             }
           ],
           "isStatic": false,
@@ -157523,7 +157595,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "窗口ID"
             }
           ],
           "isStatic": false,
@@ -157581,21 +157654,24 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "HTML 遮罩窗口 ID。"
             },
             {
               "name": "requestId",
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "从 Receive/Poll/PollAll 返回消息的 requestId 字段取得，不能由脚本自行生成。"
             },
             {
               "name": "jsonData",
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "响应数据，必须是合法 JSON 字符串。"
             }
           ],
           "isStatic": false,
@@ -157617,28 +157693,32 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "目标窗口ID"
             },
             {
               "name": "url",
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "接口路径"
             },
             {
               "name": "jsonData",
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "JSON数据"
             },
             {
               "name": "timeoutMs",
               "type": "int",
               "optional": true,
               "defaultValue": "0",
-              "modifier": ""
+              "modifier": "",
+              "description": "超时毫秒，0表示无限等待"
             }
           ],
           "isStatic": false,
@@ -157660,14 +157740,16 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "窗口ID"
             },
             {
               "name": "timeoutMs",
               "type": "int",
               "optional": true,
               "defaultValue": "0",
-              "modifier": ""
+              "modifier": "",
+              "description": "超时毫秒，0表示无限等待"
             }
           ],
           "isStatic": false,
@@ -157760,28 +157842,32 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "HTTP方法"
             },
             {
               "name": "url",
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "请求URL"
             },
             {
               "name": "body",
               "type": "string?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "请求体"
             },
             {
               "name": "headersJson",
               "type": "string?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "请求头，JSON格式"
             }
           ],
           "isStatic": false,
@@ -157881,14 +157967,16 @@
               "type": "ScriptObject",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "回调函数"
             },
             {
               "name": "useCodeOnly",
               "type": "bool",
               "optional": true,
               "defaultValue": "true",
-              "modifier": ""
+              "modifier": "",
+              "description": "是否仅返回KeyCode，默认为true（仅返回KeyCode）"
             }
           ],
           "isStatic": false,
@@ -157910,14 +157998,16 @@
               "type": "ScriptObject",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "回调函数"
             },
             {
               "name": "useCodeOnly",
               "type": "bool",
               "optional": true,
               "defaultValue": "true",
-              "modifier": ""
+              "modifier": "",
+              "description": "是否仅返回KeyCode，默认为true（仅返回KeyCode）"
             }
           ],
           "isStatic": false,
@@ -157983,14 +158073,16 @@
               "type": "ScriptObject",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "回调函数"
             },
             {
               "name": "interval",
               "type": "int",
               "optional": true,
               "defaultValue": "200",
-              "modifier": ""
+              "modifier": "",
+              "description": "回调间隔时间（毫秒），默认200ms"
             }
           ],
           "isStatic": false,
@@ -158130,7 +158222,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "文件夹路径（相对于根目录）"
             }
           ],
           "isStatic": false,
@@ -158152,7 +158245,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "文件夹路径（相对于根目录）"
             }
           ],
           "isStatic": false,
@@ -158174,7 +158268,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "文件或文件夹路径（相对于根目录）。"
             }
           ],
           "isStatic": false,
@@ -158196,7 +158291,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "文件路径（相对于根目录）"
             }
           ],
           "isStatic": false,
@@ -158218,7 +158314,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "文件或目录路径（相对于根目录）"
             }
           ],
           "isStatic": false,
@@ -158240,7 +158337,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "File path."
             }
           ],
           "isStatic": false,
@@ -158262,7 +158360,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "File path."
             }
           ],
           "isStatic": false,
@@ -158284,14 +158383,16 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "File path."
             },
             {
               "name": "callbackFunc",
               "type": "dynamic",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "Callback function."
             }
           ],
           "isStatic": false,
@@ -158335,28 +158436,32 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "图像文件路径"
             },
             {
               "name": "width",
               "type": "double",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "调整后的宽度"
             },
             {
               "name": "height",
               "type": "double",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "调整后的高度"
             },
             {
               "name": "interpolation",
               "type": "int",
               "optional": true,
               "defaultValue": "1",
-              "modifier": ""
+              "modifier": "",
+              "description": "插值算法，默认为双线性插值(1)"
             }
           ],
           "isStatic": false,
@@ -158378,21 +158483,24 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "文件路径"
             },
             {
               "name": "content",
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "要写入的内容"
             },
             {
               "name": "append",
               "type": "bool",
               "optional": true,
               "defaultValue": "false",
-              "modifier": ""
+              "modifier": "",
+              "description": "是否追加到文件末尾，默认为false（覆盖）"
             }
           ],
           "isStatic": false,
@@ -158414,21 +158522,24 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "文件路径"
             },
             {
               "name": "content",
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "要写入的内容"
             },
             {
               "name": "append",
               "type": "bool",
               "optional": true,
               "defaultValue": "false",
-              "modifier": ""
+              "modifier": "",
+              "description": "是否追加到文件末尾，默认为false（覆盖）"
             }
           ],
           "isStatic": false,
@@ -158450,28 +158561,32 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "文件路径"
             },
             {
               "name": "content",
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "要写入的内容"
             },
             {
               "name": "callbackFunc",
               "type": "dynamic",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "回调函数"
             },
             {
               "name": "append",
               "type": "bool",
               "optional": true,
               "defaultValue": "false",
-              "modifier": ""
+              "modifier": "",
+              "description": "是否追加到文件末尾，默认为false（覆盖）"
             }
           ],
           "isStatic": false,
@@ -158493,14 +158608,16 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "文件路径"
             },
             {
               "name": "mat",
               "type": "Mat",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "OpenCV Mat对象"
             }
           ],
           "isStatic": false,
@@ -158522,14 +158639,16 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "原路径"
             },
             {
               "name": "newPath",
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "新路径"
             }
           ],
           "isStatic": false,
@@ -158551,7 +158670,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "文件或文件夹路径（相对于根目录）"
             }
           ],
           "isStatic": false,
@@ -158919,7 +159039,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "通知消息"
             }
           ],
           "isStatic": false,
@@ -158941,7 +159062,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "通知消息"
             }
           ],
           "isStatic": false,
@@ -159161,7 +159283,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "相对于 User\\AutoFight 的路径"
             }
           ],
           "isStatic": false,
@@ -159183,7 +159306,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "相对于 User\\AutoFight 的路径"
             }
           ],
           "isStatic": false,
@@ -159205,7 +159329,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "相对于 User\\AutoFight 的路径"
             }
           ],
           "isStatic": false,
@@ -159227,7 +159352,8 @@
               "type": "string",
               "optional": true,
               "defaultValue": "\"./\"",
-              "modifier": ""
+              "modifier": "",
+              "description": "相对于 User\\AutoFight 的子目录路径，默认为根目录"
             }
           ],
           "isStatic": false,
@@ -159313,14 +159439,16 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "相对于脚本工程根目录的模型路径"
             },
             {
               "name": "options",
               "type": "ScriptObject?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "可选推理配置；未指定的属性使用 默认值"
             }
           ],
           "isStatic": false,
@@ -159803,7 +159931,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "自动战斗策略文件或策略目录路径。"
             }
           ],
           "isStatic": false,
@@ -159839,7 +159968,8 @@
               "type": "AutoBossConfig",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "自动首领讨伐配置。"
             }
           ],
           "isStatic": false,
@@ -159861,7 +159991,8 @@
               "type": "string?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "战斗策略名称；为空时使用当前全局 AutoBoss 配置的策略名称。"
             }
           ],
           "isStatic": false,
@@ -161230,7 +161361,8 @@
               "type": "string?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "策略名称"
             }
           ],
           "isStatic": false,
@@ -162565,7 +162697,8 @@
               "type": "string?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "策略名称"
             }
           ],
           "isStatic": false,
@@ -162587,7 +162720,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "策略名称（不含扩展名）"
             }
           ],
           "isStatic": true,
@@ -163322,7 +163456,8 @@
               "type": "int",
               "optional": true,
               "defaultValue": "0",
-              "modifier": ""
+              "modifier": "",
+              "description": "攻击时长，建议是200的倍数"
             }
           ],
           "isStatic": false,
@@ -163409,7 +163544,8 @@
               "type": "bool",
               "optional": true,
               "defaultValue": "true",
-              "modifier": ""
+              "modifier": "",
+              "description": "编号段（第 3 段）策略： true（默认）：仅 \"01\" 才视为就绪，其他编号（E 技能开启后的特殊状态图标）保守视为冷却中。false：任意编号都参与就绪判定，不因编号挡掉 Ready。"
             }
           ],
           "isStatic": false,
@@ -163482,7 +163618,8 @@
               "type": "int",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "负数是左移，正数是右移"
             },
             {
               "name": "pixelDeltaY",
@@ -163547,7 +163684,8 @@
               "type": "bool",
               "optional": true,
               "defaultValue": "false",
-              "modifier": ""
+              "modifier": "",
+              "description": "log是否输出"
             }
           ],
           "isStatic": false,
@@ -163569,7 +163707,8 @@
               "type": "bool",
               "optional": true,
               "defaultValue": "true",
-              "modifier": ""
+              "modifier": "",
+              "description": "透传给 ： true（默认）仅原始 E（编号 \"01\"）就绪才返回 Ready，特殊状态技能（02/03...）视为 Cooldown； false 时特殊状态技能就绪也返回 Ready，但清零 仍只对编号 \"01\" 生效（特殊状态技能 Ready 不污染原始 E 的 OCR 视角记录）。"
             }
           ],
           "isStatic": false,
@@ -163633,7 +163772,8 @@
               "type": "CancellationToken",
               "optional": true,
               "defaultValue": "default",
-              "modifier": ""
+              "modifier": "",
+              "description": "CancellationToken"
             }
           ],
           "isStatic": false,
@@ -163874,14 +164014,16 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "角色名"
             },
             {
               "name": "input",
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "序列"
             }
           ],
           "isStatic": true,
@@ -164066,7 +164208,8 @@
               "type": "ImageRegion",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "完整游戏画面的捕获截图"
             },
             {
               "name": "autoFightConfig",
@@ -164218,7 +164361,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "配置字符串"
             }
           ],
           "isStatic": false,
@@ -164334,7 +164478,8 @@
               "type": "int",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "从1开始"
             }
           ],
           "isStatic": false,
@@ -164421,7 +164566,8 @@
               "type": "CaptureContent",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "完整游戏画面的捕获截图"
             }
           ],
           "isStatic": false,
@@ -165626,21 +165772,24 @@
               "type": "ImageRegion",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "图像区域"
             },
             {
               "name": "mapName",
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "地图名字"
             },
             {
               "name": "mapMatchMethod",
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "地图匹配方式"
             }
           ],
           "isStatic": false,
@@ -166543,7 +166692,8 @@
               "type": "string?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "策略名称"
             }
           ],
           "isStatic": false,
@@ -167289,14 +167439,16 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "目标角色名或已有别名。"
             },
             {
               "name": "categories",
               "type": "string?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "使用分号分隔的分类：属性、武器、天赋；null 表示全部。"
             }
           ],
           "isStatic": false,
@@ -167318,14 +167470,16 @@
               "type": "object",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "目标角色名集合。"
             },
             {
               "name": "categories",
               "type": "string?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "使用分号分隔的分类：属性、武器、天赋；null 表示全部。"
             }
           ],
           "isStatic": false,
@@ -167552,35 +167706,40 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "目标材料名。"
             },
             {
               "name": "targetQuantity",
               "type": "int",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "目标合成个数。"
             },
             {
               "name": "actualQuantity",
               "type": "int",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "实际设置个数。"
             },
             {
               "name": "materialType",
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "材料筛选类型。"
             },
             {
               "name": "rewards",
               "type": "List<RewardItem>",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "本次合成产物汇总。"
             }
           ],
           "isStatic": true,
@@ -168306,7 +168465,8 @@
               "type": "Func<Size, double, (double, double)>",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "实现一个方法输出要点击的的坐标(相对游戏捕获区域内坐标),提供以下参数供计算使用 Size = 当前游戏捕获区域大小 double = 当前游戏捕获区域到 1080P 的缩放比例 也就是说方法内的魔法数字必须是 1080P下的数字"
             }
           ],
           "isStatic": true,
@@ -168657,14 +168817,16 @@
               "type": "Action<Region>?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "成功找到后做什么"
             },
             {
               "name": "failAction",
               "type": "Action?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "失败后做什么"
             }
           ],
           "isStatic": false,
@@ -168693,14 +168855,16 @@
               "type": "Action<List<Region>>?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "成功找到后做什么"
             },
             {
               "name": "failAction",
               "type": "Action?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "失败后做什么"
             }
           ],
           "isStatic": false,
@@ -169274,14 +169438,16 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "绘制分组名"
             },
             {
               "name": "pen",
               "type": "Pen?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "线条样式，为空时使用默认样式"
             }
           ],
           "isStatic": false,
@@ -170155,14 +170321,16 @@
               "type": "GameViewport",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "游戏画面区域，由运行环境提供。最小化检查已在附着窗口时完成"
             },
             {
               "name": "drawingBoard",
               "type": "IMaskWindowDrawingBoard?",
               "optional": true,
               "defaultValue": "null",
-              "modifier": ""
+              "modifier": "",
+              "description": "运行环境借用的遮罩窗口绘制入口，截图区域树从根开始继承；为空时区域上的绘制不生效"
             }
           ],
           "isStatic": false,
@@ -172135,14 +172303,16 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "窗口ID"
             },
             {
               "name": "enabled",
               "type": "bool",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "true=点击穿透，false=可交互"
             }
           ],
           "isStatic": true,
@@ -172164,7 +172334,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "窗口ID"
             }
           ],
           "isStatic": true,
@@ -172186,7 +172357,8 @@
               "type": "string",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "窗口ID"
             }
           ],
           "isStatic": true,
@@ -172222,7 +172394,8 @@
               "type": "bool",
               "optional": false,
               "defaultValue": null,
-              "modifier": ""
+              "modifier": "",
+              "description": "true=点击穿透，false=可交互"
             }
           ],
           "isStatic": false,

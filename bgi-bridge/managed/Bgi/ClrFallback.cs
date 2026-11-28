@@ -12,7 +12,7 @@ public static class ClrFallback
     public const string MissingHint="当前桥未登记不等于宿主本体没有实现。宿主业务缺项先用离线 hostApi 声明定位类型，再发现 bgi.clr.search/describe/prepare/execute 的当前契约，直接调用本体，不转向 UI。用户资源、脚本参数或脚本源码才使用 user/repo 工具；不要穷举中英文关键词。";
     private sealed record Lease(object Value, DateTimeOffset Expires);
     private sealed record Member(MethodBase Method, string Fingerprint);
-    private sealed record Plan(Member Call, Member? Constructor, JsonElement Arguments, JsonElement ConstructorArguments, string Gap);
+    private sealed record Plan(Member Call, Member? Constructor, JsonElement Arguments, JsonElement ConstructorArguments, string Gap, MethodInfo Runner);
     private static readonly ConcurrentDictionary<string,Lease> Leases=new();
     private static readonly object LeaseGate=new();
     private static readonly AsyncLocal<int?> ExpectedSession=new();
@@ -51,9 +51,9 @@ public static class ClrFallback
         result=(member as MethodInfo)?.ReturnType.AssemblyQualifiedName}));
     private static bool UiType(Type type)=>type.Namespace?.StartsWith("BetterGenshinImpact.View",StringComparison.Ordinal)==true
         ||typeof(System.Windows.DependencyObject).IsAssignableFrom(type);
-    private static bool Forbidden(string text)=>new[]{"password","secret","token","credential","cookie","apikey","api_key","shell","process","executecommand","script","download","update","filepath","directory"}
+    internal static bool Forbidden(string text)=>new[]{"password","secret","token","credential","cookie","apikey","api_key","shell","process","executecommand","script","download","update","filepath","directory"}
         .Any(word=>text.Contains(word,StringComparison.OrdinalIgnoreCase));
-    private static bool Business(Type type)=>type.Assembly.GetName().Name==Reflect.HostAssembly&&!UiType(type)
+    internal static bool Business(Type type)=>type.Assembly.GetName().Name==Reflect.HostAssembly&&!UiType(type)
         &&(type.Namespace?.StartsWith("BetterGenshinImpact.GameTask",StringComparison.Ordinal)==true
            ||type.Namespace?.StartsWith("BetterGenshinImpact.Service",StringComparison.Ordinal)==true)
         &&!Forbidden(type.FullName??"");
@@ -66,21 +66,52 @@ public static class ClrFallback
         if(new[]{"Click","KeyPress","SendKey","Mouse","OpenWindow","ShowWindow","ShowDialog","Navigate"}.Any(word=>method.Name.Contains(word,StringComparison.OrdinalIgnoreCase))
             ||SourceDocumentation.Find("M",owner,method.Name) is { } document&&(document.NeedsDialogInput||document.Interaction=="nativeUiContinuation"))
             return "界面、弹窗或底层键鼠成员不能借本体补足绕过 UI 优先级约束。";
-        if(method is MethodInfo info&&info.ReturnType!=typeof(void)&&!typeof(Task).IsAssignableFrom(info.ReturnType)&&ValueContract.Schema(info.ReturnType) is null)
+        if(method is MethodInfo info&&info.ReturnType!=typeof(void)&&!typeof(Task).IsAssignableFrom(info.ReturnType)&&ClrValues.Describe(info.ReturnType) is null)
             return "返回类型缺少可等待的 Task 或安全值契约，不释放任务锁后冒充异步调用完成。";
         foreach(var parameter in method.GetParameters())
-            if(parameter.ParameterType!=typeof(CancellationToken)&&(parameter.ParameterType.IsByRef||parameter.IsOut||Forbidden(parameter.Name??"")||ValueContract.Schema(parameter.ParameterType) is null))
-                return "参数缺少可核验的简单 JSON 契约；不伪造复杂宿主对象。";
+            if(!Injected(parameter.ParameterType)&&(parameter.ParameterType.IsByRef||parameter.IsOut||Forbidden(parameter.Name??"")||ClrValues.Describe(parameter.ParameterType) is null))
+                return $"参数 {parameter.Name}（{parameter.ParameterType}）缺少可核验的 JSON 契约。";
         return null;
     }
-    private static JsonElement Schema(MethodBase method)=>AgentSchemas.Object(method.GetParameters().Where(p=>p.ParameterType!=typeof(CancellationToken))
-        .Select(p=>(p.Name!,ValueContract.Schema(p.ParameterType)??ArgumentSchema.Parse("""{"not":{},"description":"此参数没有受支持的 JSON 契约，不接受 UI objectId 或伪造对象。"}"""),!p.IsOptional)).ToArray());
-    private static object Description(MethodBase method)
+    private static bool RuntimeType(Type type) => type.Assembly.GetName().Name == Reflect.HostAssembly
+        && type.FullName == "BetterGenshinImpact.GameTask.Runtime.GameRuntime";
+    private static bool Injected(Type type) => type == typeof(CancellationToken) || RuntimeType(type);
+    private static MethodInfo? FindRunner(bool needsRuntime)
     {
-        var reason=Restriction(method);var member=new Member(method,Fingerprint(method));
+        var runner = Reflect.FindType("BetterGenshinImpact.GameTask.TaskRunner");
+        if (runner?.GetConstructor(Type.EmptyTypes) is null)
+            return null;
+        var runtime = Reflect.FindType("BetterGenshinImpact.GameTask.Runtime.GameRuntime");
+        if (runtime is not null && RuntimeType(runtime))
+        {
+            var modern = runner.GetMethod("RunThreadAsync",
+                [typeof(Func<,,>).MakeGenericType(runtime, typeof(CancellationToken), typeof(Task)),
+                    typeof(bool), typeof(CancellationToken), typeof(string)]);
+            if (modern is { IsStatic: false } && modern.ReturnType == typeof(Task))
+                return modern;
+        }
+        var legacy = needsRuntime ? null : runner.GetMethod("RunThreadAsync", [typeof(Func<Task>)]);
+        return legacy is { IsStatic: false } && legacy.ReturnType == typeof(Task) ? legacy : null;
+    }
+    private static bool NeedsRuntime(MethodBase method) => method.GetParameters().Any(p => RuntimeType(p.ParameterType));
+    private static JsonElement Schema(MethodBase method)=>AgentSchemas.Object(method.GetParameters().Where(p=>!Injected(p.ParameterType))
+        .Select(p=>(p.Name!,ClrValues.Describe(p.ParameterType)?.Schema??ArgumentSchema.Parse("""{"not":{},"description":"此参数没有受支持的 JSON 契约。"}"""),!p.IsOptional)).ToArray());
+    private static string? CallRestriction(MethodBase method, ConstructorInfo[] constructors)
+    {
+        if (Restriction(method) is { } reason)
+            return reason;
+        if (method is not MethodInfo call || call.IsStatic)
+            return FindRunner(NeedsRuntime(method)) is null ? "当前宿主没有兼容的任务执行契约。" : null;
+        return constructors.Any(ctor => Restriction(ctor) is null && FindRunner(NeedsRuntime(call) || NeedsRuntime(ctor)) is not null)
+            ? null : "实例方法缺少当前宿主可构造的接收对象或兼容的任务执行契约。";
+    }
+    private static object Description(MethodBase method, ConstructorInfo[] constructors)
+    {
+        var reason=CallRestriction(method,constructors);var member=new Member(method,Fingerprint(method));
         return new{memberId=Put(member),name=method is ConstructorInfo?".ctor":method.Name,
             declaringType=method.DeclaringType!.FullName,signature=method.ToString(),isStatic=method.IsStatic,
             inputSchema=Schema(method),injectedCancellation=method.GetParameters().Any(p=>p.ParameterType==typeof(CancellationToken)),
+            injectedRuntime=NeedsRuntime(method),
             canPrepare=reason is null,unavailableReason=reason,documentation=SourceDocumentation.Find("M",method.DeclaringType,method.Name),
             returnType=(method as MethodInfo)?.ReturnType.FullName,source="loadedHostClrMetadata",executionVerified=false};
     }
@@ -97,43 +128,52 @@ public static class ClrFallback
     }
     public static object Describe(string typeName,int offset=0,int limit=20)
     {
-        var type=Reflect.FindType(typeName)??throw BridgeException.NotFound("宿主尚未加载此类型。");
+        var type=Reflect.FindType(typeName)??throw BridgeException.NotFound("当前宿主未找到该类型。先核对当前版本的类型名；重复读取同一标识不会解锁。");
         if(type.Assembly.GetName().Name!=Reflect.HostAssembly)throw BridgeException.InvalidArgument("只能检查当前宿主类型。");
         if(UiType(type))return new{typeName=type.FullName,source="loadedHostClrMetadata",canPrepare=false,constructors=Array.Empty<object>(),methods=Array.Empty<object>(),unavailableReason="类型属于宿主界面，不提供非 UI 的构造或调用；不读取界面状态。"};
         if(offset<0)throw BridgeException.InvalidArgument("offset 不能为负数。");limit=Math.Clamp(limit,1,30);
         var constructors=type.GetConstructors();var methods=type.GetMethods(Public).Where(m=>!m.IsSpecialName).OrderBy(m=>m.Name,StringComparer.Ordinal).ThenBy(m=>m.MetadataToken).ToArray();
-        return new{typeName=type.FullName,source="loadedHostClrMetadata",prepareTool="bgi.api.read",prepareMethodId="bgi.clr.prepare",constructors=constructors.Select(Description),
-            methods=methods.Skip(offset).Take(limit).Select(Description),methodTotal=methods.Length,nextMethodOffset=offset+limit<methods.Length?(int?)(offset+limit):null,
-            canPrepare=methods.Any(m=>Restriction(m) is null&&(m.IsStatic||constructors.Any(c=>Restriction(c) is null))),
+        var page=methods.Skip(offset).Take(limit).ToArray();
+        return new{typeName=type.FullName,source="loadedHostClrMetadata",prepareTool="bgi.api.read",prepareMethodId="bgi.clr.prepare",constructors=constructors.Select(c=>Description(c,constructors)),
+            methods=page.Select(m=>Description(m,constructors)),methodTotal=methods.Length,nextMethodOffset=offset+limit<methods.Length?(int?)(offset+limit):null,
+            canPrepare=page.Any(m=>CallRestriction(m,constructors) is null),
             next="选择真实方法 memberId；实例方法还需选择 canPrepare=true 的构造器 memberId。只有缺口凭据和参数预览通过后才执行，不操作页面。"};
     }
-    private static object?[] Arguments(MethodBase method,JsonElement values,CancellationToken cancellation)
+    private static object?[] Arguments(MethodBase method,JsonElement values,bool construct,CancellationToken cancellation=default,object? runtime=null)
     {
         ArgumentSchema.Validate(values,Schema(method));
         return method.GetParameters().Select(p=>p.ParameterType==typeof(CancellationToken)?(object)cancellation:
-            values.TryGetProperty(p.Name!,out var value)?JsonSerializer.Deserialize(value.GetRawText(),p.ParameterType,ValueContract.Json):p.DefaultValue).ToArray();
+            RuntimeType(p.ParameterType)?runtime:values.TryGetProperty(p.Name!,out var value)
+                ? ClrValues.Describe(p.ParameterType)!.Bind(value,construct) : p.DefaultValue).ToArray();
     }
     public static object Prepare(JsonElement args)
     {
         var gap=args.GetProperty("gapId").GetString()!;var observation=Get<string>(gap);
         var member=Get<Member>(args.GetProperty("memberId").GetString()!);
-        if(member.Method is not MethodInfo method||Restriction(method) is {} rejected)throw BridgeException.InvalidArgument(member.Method is MethodInfo?Restriction(member.Method)!:"选择方法而非构造器作为调用目标。");
+        if(member.Method is not MethodInfo method)throw BridgeException.InvalidArgument("选择方法而非构造器作为调用目标。");
+        if(Restriction(method) is {} rejected)throw BridgeException.InvalidArgument(rejected);
         Member? ctor=null;
         var constructorArgs=args.TryGetProperty("constructorArguments",out var ca)?ca.Clone():ArgumentSchema.Empty;
         if(!method.IsStatic)
         {
-            ctor=Get<Member>(args.GetProperty("constructorId").GetString()!);
+            if(!args.TryGetProperty("constructorId",out var supplied))throw BridgeException.InvalidArgument("实例方法需要本次读取的 constructorId。");
+            ctor=Get<Member>(supplied.GetString()!);
             if(ctor.Method is not ConstructorInfo||ctor.Method.DeclaringType!=method.DeclaringType||Restriction(ctor.Method) is not null)
                 throw BridgeException.InvalidArgument("构造器与当前方法所属类型不一致或不支持。");
-            _=Arguments(ctor.Method,constructorArgs,CancellationToken.None);
         }
-        var arguments=args.GetProperty("arguments").Clone();_=Arguments(method,arguments,CancellationToken.None);
+        var arguments=args.GetProperty("arguments").Clone();
         if(arguments.GetRawText().Length+constructorArgs.GetRawText().Length>65536)throw BridgeException.InvalidArgument("动态调用参数超过 64 KiB。");
+        try
+        {
+            if(ctor is not null)_=Arguments(ctor.Method,constructorArgs,false);
+            _=Arguments(method,arguments,false);
+        }
+        catch(JsonException error){throw BridgeException.InvalidArgument("参数不能转换为当前 CLR 类型："+error.Message);}
         var purpose=args.GetProperty("purpose").GetString();
         if(string.IsNullOrWhiteSpace(purpose))throw BridgeException.InvalidArgument("需要本次目标和已核对的本体方法语义依据。");
-        var runner=Reflect.FindType("BetterGenshinImpact.GameTask.TaskRunner");
-        if(runner?.GetMethod("RunThreadAsync",[typeof(Func<Task>)]) is null)throw BridgeException.Missing("当前宿主没有兼容的 TaskRunner，不绕过任务锁执行。");
-        var plan=new Plan(member,ctor,arguments,constructorArgs,gap);
+        var runner=FindRunner(NeedsRuntime(method)||ctor is not null&&NeedsRuntime(ctor.Method))
+            ??throw BridgeException.Missing("当前宿主没有兼容的 TaskRunner 执行契约。");
+        var plan=new Plan(member,ctor,arguments,constructorArgs,gap,runner);
         var planId=Put(plan);
         return new{planId,prepared=true,executed=false,expiresInSeconds=300,
             agentCall=new{tool="bgi.api.invoke",methodId="bgi.clr.execute",arguments=new{planId}},preview=new{purpose,gapObservation=observation,
@@ -149,32 +189,58 @@ public static class ClrFallback
         var method=(MethodInfo)plan.Call.Method;
         if(Restriction(method) is {} restriction)throw BridgeException.InvalidArgument(restriction);
         cancellation.ThrowIfCancellationRequested();
-        var runnerType=Reflect.RequireType("BetterGenshinImpact.GameTask.TaskRunner");
-        var runner=Activator.CreateInstance(runnerType)!;bool entered=false;object? result=null;Exception? failure=null;
-        Func<Task> action=async()=>
+        var liveRunner=FindRunner(NeedsRuntime(method)||plan.Constructor is { } target&&NeedsRuntime(target.Method));
+        if(liveRunner!=plan.Runner)throw BridgeException.Missing("宿主 TaskRunner 契约变化。");
+        var runner=Activator.CreateInstance(plan.Runner.DeclaringType!)!;
+        bool entered=false;object? result=null;Exception? failure=null;
+        var returnedType=method.ReturnType;
+        async Task Call(object? runtime,CancellationToken nativeToken)
         {
             entered=true;
             try
             {
                 cancellation.ThrowIfCancellationRequested();
-                var context=Reflect.Singleton("BetterGenshinImpact.Core.Script.CancellationContext");
-                var nativeToken=context is null?cancellation:(Reflect.Get(context,"Cts") as CancellationTokenSource)?.Token??cancellation;
                 using var linked=CancellationTokenSource.CreateLinkedTokenSource(cancellation,nativeToken);
                 linked.Token.ThrowIfCancellationRequested();
-                var receiver=method.IsStatic?null:((ConstructorInfo)plan.Constructor!.Method).Invoke(Arguments(plan.Constructor.Method,plan.ConstructorArguments,linked.Token));
-                result=method.Invoke(receiver,Arguments(method,plan.Arguments,linked.Token));
-                if(result is Task task){await task.ConfigureAwait(false);result=task.GetType().IsGenericType?task.GetType().GetProperty("Result")?.GetValue(task):null;}
+                var receiver=method.IsStatic?null:((ConstructorInfo)plan.Constructor!.Method).Invoke(Arguments(plan.Constructor.Method,plan.ConstructorArguments,true,linked.Token,runtime));
+                result=method.Invoke(receiver,Arguments(method,plan.Arguments,true,linked.Token,runtime));
+                if(result is Task task)
+                {
+                    await task.ConfigureAwait(false);
+                    result=returnedType.IsGenericType&&returnedType.GetGenericTypeDefinition()==typeof(Task<>)
+                        ?returnedType.GetProperty("Result")?.GetValue(task):null;
+                }
             }
             catch(Exception error){failure=Reflect.Root(error);throw;}
+        }
+        var legacy=plan.Runner.GetParameters().Length==1;
+        Func<Task> legacyAction=()=>
+        {
+            var context=Reflect.Singleton("BetterGenshinImpact.Core.Script.CancellationContext");
+            var nativeToken=context is null?cancellation:(Reflect.Get(context,"Cts") as CancellationTokenSource)?.Token??cancellation;
+            return Call(null,nativeToken);
         };
-        var operation=runnerType.GetMethod("RunThreadAsync",[typeof(Func<Task>)])?.Invoke(runner,[action]) as Task
-            ??throw BridgeException.Missing("宿主 TaskRunner 契约变化。");
+        Func<object,CancellationToken,Task> action=Call;
+        var operation=(Task)plan.Runner.Invoke(runner,legacy?[legacyAction]:[action,true,cancellation,method.Name])!;
         await operation.ConfigureAwait(false);
         if(!entered)throw BridgeException.Busy("宿主没有接纳本体方法，可能有其他任务持锁。");
         if(failure is OperationCanceledException)throw failure;
         if(failure is not null)throw BridgeException.Failed("本体方法执行异常，可能已有副作用；请核实，不能自动重试："+failure.Message);
+        if(returnedType.IsGenericType&&returnedType.GetGenericTypeDefinition()==typeof(Task<>))returnedType=returnedType.GetGenericArguments()[0];
+        JsonElement? data=null;
+        string? resultUnavailableReason=null;
+        if(result is not null)
+        {
+            try
+            {
+                if(ClrValues.Describe(returnedType) is {} shape)
+                    data=ValueContract.SerializeBounded(shape.Project(result),typeof(object),ValueContract.Json,64*1024);
+                else resultUnavailableReason="返回类型没有可公开的数据契约。";
+            }
+            catch(Exception error){resultUnavailableReason="方法已执行，返回数据未能安全投影："+error.GetType().Name;}
+        }
         return new{returned=true,typeName=method.DeclaringType!.FullName,method=method.Name,bridgeUiFallbackUsed=false,
-            result=result is null||result is bool||result is int?result:null,
+            result=data,resultUnavailableReason,
             verification=new{status="unknown",scope="hostMethod",reason="原方法已返回，业务效果仍需本次宿主日志或结果证明。没有可用回执源时明确未核验，不重复执行或反复检索不存在的结果入口。"}};
     }
 }

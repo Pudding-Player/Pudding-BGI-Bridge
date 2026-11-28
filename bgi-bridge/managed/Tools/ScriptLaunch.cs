@@ -5,7 +5,7 @@ namespace BgiBridge.Tools;
 /// <summary>普通运行请求只交接给宿主，显式等待才绑定整个执行生命周期。</summary>
 public static class ScriptLaunch
 {
-    public static async Task<object> Finish(Task execution, string groupName, bool waitForCompletion, CancellationToken cancellation)
+    public static async Task<object> Finish(Task execution, string groupName, bool waitForCompletion, CancellationToken cancellation, bool? foregroundFocused = null)
     {
         cancellation.ThrowIfCancellationRequested();
         if (waitForCompletion)
@@ -21,6 +21,7 @@ public static class ScriptLaunch
             resolved = true,
             accepted = true,
             executed = execution.IsCompletedSuccessfully,
+            foregroundFocused,
             executionMode = waitForCompletion ? "completion" : "launch",
             verified = !waitForCompletion,
             verificationScope = waitForCompletion ? "executionReturn" : "launch",

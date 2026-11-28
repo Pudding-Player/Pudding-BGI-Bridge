@@ -85,9 +85,13 @@ public static class ScriptGroupTools
             cancellation.ThrowIfCancellationRequested();
             // 组间空档任务锁可能已释放但 RunnerContext.IsContinuousRunGroup 仍为 true；在 UI 线程启动前最后核验，缺证按占用处理。
             ScriptGroupPlanTools.RequireContinuousRunIdle();
+            await GameForeground.RequireAsync(Host.GameHandle, cancellation).ConfigureAwait(true);
+            ScriptGroupPlanTools.RequireContinuousRunIdle();
+            if (Host.TaskSemaphoreCount() is not > 0)
+                throw BridgeException.Busy("已有独立任务运行或任务锁状态未知。");
             // 直接执行已绑定对象，不刷新会重写其他配置组的界面集合。
             var execution = Reflect.Call(viewModel, "StartGroups", groups, null, false);
-            return await ScriptLaunch.Finish(Reflect.Await(execution), resolved, waitForCompletion, cancellation);
+            return await ScriptLaunch.Finish(Reflect.Await(execution), resolved, waitForCompletion, cancellation, foregroundFocused: true);
         }).ConfigureAwait(false);
     }
 

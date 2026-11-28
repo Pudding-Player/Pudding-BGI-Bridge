@@ -252,8 +252,11 @@ public sealed class BridgeHost(BridgeConfig config, MethodRegistry registry, Job
         instanceId = _instanceId,
         processId = Environment.ProcessId,
         hostOrigin = HostOrigin.Current,
+        hostVersion = Reflect.FindAssembly(Reflect.HostAssembly)?.GetName().Version?.ToString(),
+        hostBuildIdentity = Reflect.FindAssembly(Reflect.HostAssembly) is { } assembly
+            ? "mvid:" + assembly.ManifestModule.ModuleVersionId.ToString("D") : null,
         enabled = Volatile.Read(ref _enabled) != 0,
-        features = new[] { "catalog", "invoke", "jobs", "state", "control", "idempotency", "agentGuides", "settingsTransactions" },
+        features = new[] { "catalog", "invoke", "jobs", "state", "control", "idempotency", "agentGuides", "settingsTransactions", "gameForegroundFocus" },
         methods = registry.Count,
         // 已知的能力边界。
         limitations = new[]
@@ -413,7 +416,8 @@ public sealed class BridgeHost(BridgeConfig config, MethodRegistry registry, Job
                     var evidence = JsonSerializer.SerializeToElement(result);
                     var verified = evidence.TryGetProperty("verified", out var check) && check.ValueKind == JsonValueKind.True;
                     var reason = evidence.TryGetProperty("verificationReason", out var explanation) && explanation.ValueKind == JsonValueKind.String ? explanation.GetString() : null;
-                    jobs.MarkCompleted(job.JobId, result, verified, reason);
+                    var scope = evidence.TryGetProperty("verificationScope", out var declaredScope) && declaredScope.ValueKind == JsonValueKind.String ? declaredScope.GetString() : null;
+                    jobs.MarkCompleted(job.JobId, result, verified, reason, scope);
                 }
                 catch (OperationCanceledException) { jobs.MarkCancelled(job.JobId); }
                 catch (Exception error) { jobs.MarkFailed(job.JobId, BridgeExceptionTranslator.Describe(error)); }

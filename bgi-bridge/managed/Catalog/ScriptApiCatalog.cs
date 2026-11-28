@@ -15,27 +15,46 @@ public static class ScriptApiCatalog
     private static Type? TypeOf(string name) => Reflect.FindType(name);
     public static object Search(string query, int offset, int limit)
     {
-        var items = new List<object>();
+        query = query.Trim();
+        var terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var items = new List<(int Rank, string Id, object Value)>();
         foreach (var binding in Bindings)
         {
             var alias = Text(binding,"alias"); var clr = Text(binding,"clrType");
-            if ((alias + " " + clr + " " + Text(binding,"member")).Contains(query, StringComparison.OrdinalIgnoreCase))
-                items.Add(new { id = alias, kind = Text(binding,"kind"), clrType = clr, source = Text(binding,"source"), usage = BindingUsage(binding) });
+            var rank = Rank(alias, alias + " " + clr + " " + Text(binding,"member"), query, terms);
+            if (rank > 0)
+                items.Add((rank, alias, new { id = alias, kind = Text(binding,"kind"), clrType = clr, source = Text(binding,"source"), usage = BindingUsage(binding) }));
         }
         foreach (var type in SourceDocumentation.ScriptTypes.EnumerateObject())
         foreach (var member in type.Value.GetProperty("members").EnumerateArray())
         {
             var name = Text(member,"name");
-            if (!(type.Name + " " + name + " " + Text(member,"summary")).Contains(query,StringComparison.OrdinalIgnoreCase)) continue;
-            items.Add(new { id = type.Name + "." + name, kind = Text(member,"kind"), clrType = type.Name, summary = Text(member,"summary"), declaration = Text(member,"returnType"), source = Text(member,"source"), line = member.GetProperty("line").GetInt32() });
+            var parameterText = member.TryGetProperty("parameters", out var parameters) && parameters.ValueKind == JsonValueKind.Array
+                ? string.Join(" ", parameters.EnumerateArray().Select(parameter => Text(parameter, "name") + " " + Text(parameter, "description")))
+                : "";
+            var rank = Rank(name, type.Name + " " + name + " " + Text(member,"summary") + " " + parameterText, query, terms);
+            if (rank == 0) continue;
+            var id = type.Name + "." + name;
+            items.Add((rank, id, new { id, kind = Text(member,"kind"), clrType = type.Name, summary = Text(member,"summary"), declaration = Text(member,"returnType"), source = Text(member,"source"), line = member.GetProperty("line").GetInt32() }));
         }
         if (query.StartsWith("OpenCvSharp.", StringComparison.Ordinal))
         {
             var type = TypeOf(query);
-            if (type is not null) items.Add(new { id=query,kind="type",clrType=query,usage="OpenCvSharp 命名空间的真实导出类型；read 分页获取成员。" });
+            if (type is not null) items.Add((int.MaxValue, query, new { id=query,kind="type",clrType=query,usage="OpenCvSharp 命名空间的真实导出类型；read 分页获取成员。" }));
         }
-        return new { total=items.Count, items=items.Skip(offset).Take(limit), nextOffset=offset+limit<items.Count?(int?)(offset+limit):null,
+        return new { total=items.Count, items=items.OrderByDescending(item => item.Rank).ThenBy(item => item.Id, StringComparer.Ordinal)
+                .Skip(offset).Take(limit).Select(item => item.Value), nextOffset=offset+limit<items.Count?(int?)(offset+limit):null,
             note="这是 JS 运行环境契约，不是可直接 api.invoke 的动作。read 读取类型、成员、重载与继承方法。" };
+    }
+
+    private static int Rank(string name, string text, string query, string[] terms)
+    {
+        if (terms.Length == 0) return 1;
+        if (name.Equals(query, StringComparison.OrdinalIgnoreCase)) return int.MaxValue;
+        return terms.Sum(term => name.Equals(term, StringComparison.OrdinalIgnoreCase) ? 12
+            : name.Contains(term, StringComparison.OrdinalIgnoreCase) ? 4
+            : text.Contains(term, StringComparison.OrdinalIgnoreCase) ? 1 : 0);
     }
 
     public static object Read(string id, string member, int offset, int limit)

@@ -377,6 +377,7 @@ public static class PathingPreparationTools
 
     /// <summary>同进程内每个组文件一把锁：读-改-比-提交全程串行，防止并发互相覆盖。</summary>
     private static readonly ConcurrentDictionary<string, object> FileLocks = new(StringComparer.OrdinalIgnoreCase);
+    internal static object GroupFileLock(string file) => FileLocks.GetOrAdd(file, _ => new object());
 
     /// <summary>写后核验：以改前文档为基准，剥离本次目标字段后逐字段深比较，
     /// 其余内容是否真的原样保留。返回事实结论，不预置 true。</summary>
@@ -493,7 +494,7 @@ public static class PathingPreparationTools
     {
         var directory = Path.Combine(userRoot, "ScriptGroup");
         var groupFile = ScriptGroupTools.RequireGroupFile(directory, groupName);
-        lock (FileLocks.GetOrAdd(groupFile, _ => new object()))
+        lock (GroupFileLock(groupFile))
         {
             var content = File.ReadAllText(groupFile);
             var actual = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(content))).ToLowerInvariant();
@@ -611,7 +612,7 @@ public static class PathingPreparationTools
         var userRoot = Path.Combine(AppContext.BaseDirectory, "User");
         var directory = Path.Combine(userRoot, "ScriptGroup");
         var groupFile = ScriptGroupTools.RequireGroupFile(directory, requested);
-        lock (FileLocks.GetOrAdd(groupFile, _ => new object()))
+        lock (GroupFileLock(groupFile))
         {
             cancellation.ThrowIfCancellationRequested();
             var content = File.ReadAllText(groupFile);

@@ -102,7 +102,8 @@ public static class ScriptGroupPlanTools
             Reflect.Set(progress, "ScriptGroupNames", new List<string>(names));
             Reflect.Set(progress, "Loop", false);
             cancellation.ThrowIfCancellationRequested();
-            // 真正启动前在 UI 线程最后复核互斥与游戏实例；组间空档任务锁可能已释放但连续运行仍在。
+            await GameForeground.RequireAsync(gameHandle, cancellation).ConfigureAwait(true);
+            // 焦点确认期间可能有其他任务启动，提交前复核宿主互斥。
             if (Host.TaskSemaphoreCount() is not > 0)
                 throw BridgeException.Busy("已有独立任务运行或任务锁状态未知。");
             RequireContinuousRunIdle();
@@ -120,7 +121,7 @@ public static class ScriptGroupPlanTools
                 // 启动交接：有限续接只观察异常并按需收尾关游戏，不绑定工具取消令牌。
                 return await Handoff(execution,
                     task => _ = FollowUpAsync(task, progress, closeGameAfter, gameHandle, ProductionClose(identity), plan),
-                    names, closeGameAfter).ConfigureAwait(false);
+                    names, closeGameAfter, foregroundFocused: true).ConfigureAwait(false);
 
             return await WaitFinish(execution, progress, names, closeGameAfter, gameHandle, identity, cancellation, plan).ConfigureAwait(false);
         }).ConfigureAwait(false);
@@ -220,7 +221,7 @@ public static class ScriptGroupPlanTools
     private static bool ReadContinuousRunState() => ReadContinuousRun() == true;
 
     /// <summary>启动交接：挂上有限续接后立即返回证据；若原生 Task 已完成则暴露即时失败。</summary>
-    public static async Task<object> Handoff(Task execution, Action<Task> attachFollowUp, List<string> names, bool closeGameAfter)
+    public static async Task<object> Handoff(Task execution, Action<Task> attachFollowUp, List<string> names, bool closeGameAfter, bool? foregroundFocused = null)
     {
         attachFollowUp(execution);
         if (execution.IsCompleted)
@@ -232,6 +233,7 @@ public static class ScriptGroupPlanTools
             resolved = true,
             accepted = true,
             executed = execution.IsCompletedSuccessfully,
+            foregroundFocused,
             executionMode = "launch",
             verified = true,
             verificationScope = "launch",
@@ -267,6 +269,7 @@ public static class ScriptGroupPlanTools
             resolved = true,
             accepted = true,
             executed = true,
+            foregroundFocused = true,
             executionMode = "completion",
             verified = verdict.Succeeded,
             verificationScope = "schedulerProgress",

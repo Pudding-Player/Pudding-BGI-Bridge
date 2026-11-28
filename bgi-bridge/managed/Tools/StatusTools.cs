@@ -132,31 +132,33 @@ public static class StatusTools
         registry.Register(
             "bgi.start_game",
             Group,
-            "启动原神并让 BetterGI 开始截图，然后返回最新状态。游戏或截图器没就绪时先调用它，等 ready=true 再执行任务；"
+            "启动原神并让 BetterGI 开始截图，确认原神窗口取得前台键盘焦点后返回状态。游戏或截图器没就绪时先调用它，等 ready=true 再执行任务；"
                 + "启动后仍在加载是正常状态，用 bgi.wait_ready 一次阻塞等待，不要把它当成失败。",
             async (_, cancellation) =>
             {
                 cancellation.ThrowIfCancellationRequested();
+                var watch = Stopwatch.StartNew();
                 // 截图器就绪才算已经在运行。
                 if (Host.CaptureReady)
                 {
                     var (runningReady, runningDetail) = BridgeState.Capture();
+                    await FocusLaunchedGame(cancellation).ConfigureAwait(false);
                     return new
                     {
                         started = false,
                         alreadyRunning = true,
                         ready = runningReady,
                         stillLoading = false,
-                        elapsedMs = 0L,
+                        elapsedMs = watch.ElapsedMilliseconds,
+                        foregroundFocused = true,
                         note = ResolutionNote(runningReady),
                         runtime = runningDetail,
                         verified = true,
                         verificationScope = "launch",
-                        verificationReason = "已观察到运行中的游戏与截图器；未核验登录或脚本业务结果。",
+                        verificationReason = "已核验运行中的原神窗口取得前台键盘焦点。",
                     };
                 }
 
-                var watch = Stopwatch.StartNew();
                 Task launch;
                 lock (LaunchGate)
                 {
@@ -168,12 +170,13 @@ public static class StatusTools
                 cancellation.ThrowIfCancellationRequested();
                 if (settled == launch) await launch.ConfigureAwait(false);
 
-                var (ready, detail) = BridgeState.Capture();
                 if (!Host.CaptureReady && settled == launch)
                     throw BridgeException.Failed(
                         "BetterGI 的启动流程已经结束，但截图器仍未就绪：没有找到原神窗口，BetterGI 也就没有开始截图。"
                             + "请确认原神能正常启动，或让用户在 BetterGI 的启动页手动点击启动。");
 
+                var (ready, detail) = BridgeState.Capture();
+                await FocusLaunchedGame(cancellation).ConfigureAwait(false);
                 return new
                 {
                     started = true,
@@ -182,14 +185,33 @@ public static class StatusTools
                     // 未等到启动流程结束表示仍在加载；这是过程状态。
                     stillLoading = settled != launch,
                     elapsedMs = watch.ElapsedMilliseconds,
+                    foregroundFocused = true,
                     note = ResolutionNote(ready),
                     runtime = detail,
-                    verified = Host.CaptureReady || Host.GameProcessRunning(),
+                    verified = true,
                     verificationScope = "launch",
-                    verificationReason = "只核验已观察到游戏进程或截图器，未核验登录或脚本业务结果。",
+                    verificationReason = "已核验原神窗口取得前台键盘焦点。",
                 };
             },
             readOnly: false);
+    }
+
+    private static async Task FocusLaunchedGame(CancellationToken cancellation)
+    {
+        // 窗口有时先于截图器出现。启动尚在进行时给窗口有限的创建时间。
+        var watch = Stopwatch.StartNew();
+        do
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var window = GameForeground.FindGameWindow();
+            if (window != 0)
+            {
+                if (await GameForeground.FocusAsync(window, cancellation).ConfigureAwait(false)) return;
+                throw BridgeException.GameNotReady("原神窗口已出现，但未取得前台键盘焦点。");
+            }
+            await Task.Delay(200, cancellation).ConfigureAwait(false);
+        } while (watch.Elapsed < LaunchWait);
+        throw BridgeException.GameNotReady("已等待游戏启动，仍未找到可激活的原神窗口。");
     }
 
     /// <summary>就绪准备状态机的迁移判定。纯函数，供静态验收覆盖全部状态。</summary>
@@ -236,9 +258,18 @@ public static class StatusTools
     {
         var watch = Stopwatch.StartNew();
         var launched = false;
+        var focusedWindow = 0L;
         while (true)
         {
             cancellation.ThrowIfCancellationRequested();
+            var window = Host.GameHandle;
+            // 最小化的窗口可能取不到主界面图像。先让窗口可见，再判断就绪。
+            if (Host.CaptureReady && window != 0 && window != focusedWindow)
+            {
+                if (!GameForeground.HasFocus(window))
+                    await GameForeground.RequireAsync(window, cancellation).ConfigureAwait(false);
+                focusedWindow = window;
+            }
             var size = Host.GameClientSize();
             switch (ClassifyReadiness(
                 Host.CaptureReady,

@@ -96,19 +96,11 @@ public static class ScriptRepositoryReader
                 type = child.GetProperty("type").GetString(), description = Description(child), requirements = Requirements(child),
             }).Take(30).ToArray() : null,
         }).ToArray();
-        var pathingFound = items.Any(item => item.category == "pathing");
         return new
         {
             source = "centralRepository", category, query = needle, total = ordered.Length, offset,
             nextOffset = offset + items.Length < ordered.Length ? (int?)(offset + items.Length) : null,
             repositoryTime = document.RootElement.TryGetProperty("time", out var time) ? time.GetString() : null, items,
-            next = pathingFound
-                ? "已找到地图追踪父节点。存在作者包时选择一个完整目录并核对 requirements。直接 describe/invoke bgi.subscribe_script_resources 订阅，bgi.prepare_pathing_group 生成配置组。不要重写叶子 JSON，不搜索 JS manifest 或扫描桥程序集。游戏就绪后直接 describe/invoke bgi.run_script_group。"
-                : items.Length > 0
-                    ? "使用精确 path 读取对应文档；JS 才读取 manifest、settings 和入口源码。未订阅也可阅读。"
-                    : category == "js"
-                        ? "仅 JS 分类未命中，不代表地图追踪没有资源。采集或路线问题应搜索 category=pathing 或 all。"
-                        : "当前分类索引未命中，核对名称和分类；不要把未订阅或某一分类无结果当成整个仓库不存在。",
         };
     }
 

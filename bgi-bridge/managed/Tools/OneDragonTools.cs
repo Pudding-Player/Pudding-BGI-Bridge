@@ -114,7 +114,10 @@ public static class OneDragonTools
             var requested = arguments.TryGetProperty("configName", out var named) ? named.GetString() : null;
             var waitForCompletion = arguments.TryGetProperty("waitForCompletion", out var wait) && wait.GetBoolean();
             var selected = BindConfiguration(viewModel, requested);
-            cancellation.ThrowIfCancellationRequested();
+            await GameForeground.RequireAsync(Host.GameHandle, cancellation).ConfigureAwait(true);
+            ScriptGroupPlanTools.RequireContinuousRunIdle();
+            if (Host.TaskSemaphoreCount() is not > 0)
+                throw BridgeException.Busy("已有独立任务运行或任务锁状态未知。");
             var execution = Reflect.Call(viewModel, "OnOneKeyExecute")
                 as Task ?? throw BridgeException.Missing("一条龙执行入口不可调用。");
             var configName = Reflect.Get(selected, "Name") as string;
@@ -139,6 +142,7 @@ public static class OneDragonTools
                 {
                     started,
                     accepted = started,
+                    foregroundFocused = true,
                     configName,
                     executionMode = "launch",
                     lockEngaged = engaged,
@@ -159,6 +163,7 @@ public static class OneDragonTools
             {
                 started = true,
                 accepted = true,
+                foregroundFocused = true,
                 configName,
                 executionMode = "completion",
                 verified = released,

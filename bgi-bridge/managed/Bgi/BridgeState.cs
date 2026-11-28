@@ -71,6 +71,7 @@ public static class BridgeState
                 ? new { width = display.Width, height = display.Height }
                 : null,
             windowActive,
+            keyboardFocused = GameForeground.HasFocus(handle),
             // CurrentCount == 0 表示有独立任务持锁。
             taskLockHeld = semaphore is 0,
             activeJobId = hasProject ? "script-project" : null,

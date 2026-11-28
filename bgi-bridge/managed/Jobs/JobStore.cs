@@ -38,13 +38,15 @@ public sealed record JobSnapshot(
     DateTimeOffset AcceptedAt,
     DateTimeOffset? EndedAt)
 {
+    public string? VerificationScope { get; init; }
+
     public object ToWire() => new
     {
         jobId = JobId,
         methodId = MethodId,
         state = State,
         result = Result,
-        verification = new { status = VerificationStatus, reason = VerificationReason },
+        verification = new { status = VerificationStatus, scope = VerificationScope, reason = VerificationReason },
         error = Error,
         timestamps = new { acceptedAt = AcceptedAt, endedAt = EndedAt },
     };
@@ -78,12 +80,13 @@ public sealed class JobStore(int keep = 200)
     public JobSnapshot MarkRunning(string id) =>
         Update(id, job => job with { State = JobState.Running });
 
-    public JobSnapshot MarkCompleted(string id, object? result, bool verified = false, string? reason = null) =>
+    public JobSnapshot MarkCompleted(string id, object? result, bool verified = false, string? reason = null, string? scope = null) =>
         Update(id, job => job with
         {
             State = JobState.Completed,
             Result = result,
             VerificationStatus = verified ? "succeeded" : Verification.Unknown,
+            VerificationScope = scope,
             VerificationReason = verified ? reason ?? "配置内存值与原子落盘结果已核验。" : "处理器已返回；结果含义按该接口 guide 的 verification 字段判定。",
             EndedAt = DateTimeOffset.UtcNow,
         });

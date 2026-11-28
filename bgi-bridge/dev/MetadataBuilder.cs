@@ -295,11 +295,24 @@ string ResolveType(string raw, SyntaxNode context)
     var names = typeMap.Keys.Where(name => name.Replace('+', '.').EndsWith("." + raw, StringComparison.Ordinal)).ToArray();
     return names.Length == 1 ? names[0] : raw;
 }
-object Parameters(ParameterListSyntax list) => list.Parameters.Select(parameter => new
+object Parameters(ParameterListSyntax list, MemberDeclarationSyntax member)
 {
-    name = parameter.Identifier.ValueText, type = parameter.Type?.ToString(), optional = parameter.Default is not null,
-    defaultValue = parameter.Default?.Value.ToString(), modifier = parameter.Modifiers.ToString()
-}).ToArray();
+    var descriptions = Documentation(member)?.Elements("param")
+        .Where(element => element.Attribute("name") is not null)
+        .ToLookup(element => element.Attribute("name")!.Value, element => Regex.Replace(element.Value, @"\s+", " ").Trim());
+    return list.Parameters.Select(parameter =>
+    {
+        var data = new Dictionary<string, object?>
+        {
+            ["name"] = parameter.Identifier.ValueText, ["type"] = parameter.Type?.ToString(),
+            ["optional"] = parameter.Default is not null, ["defaultValue"] = parameter.Default?.Value.ToString(),
+            ["modifier"] = parameter.Modifiers.ToString(),
+        };
+        if (descriptions?[parameter.Identifier.ValueText].FirstOrDefault() is { Length: > 0 } description)
+            data["description"] = description;
+        return data;
+    }).ToArray();
+}
 var scriptBindings = new List<object>();
 var jsRoots = new Queue<string>();
 foreach (var (path, tree) in trees)
@@ -332,7 +345,7 @@ while (jsRoots.TryDequeue(out var name))
             var memberName = member switch { MethodDeclarationSyntax m => m.Identifier.ValueText, ConstructorDeclarationSyntax => ".ctor", PropertyDeclarationSyntax p => p.Identifier.ValueText, FieldDeclarationSyntax f => f.Declaration.Variables[0].Identifier.ValueText, _ => null };
             if (memberName is null) continue;
             var returns = member switch { MethodDeclarationSyntax m => m.ReturnType.ToString(), PropertyDeclarationSyntax p => p.Type.ToString(), FieldDeclarationSyntax f => f.Declaration.Type.ToString(), _ => name };
-            var parameters = member switch { MethodDeclarationSyntax m => Parameters(m.ParameterList), ConstructorDeclarationSyntax c => Parameters(c.ParameterList), _ => null };
+            var parameters = member switch { MethodDeclarationSyntax m => Parameters(m.ParameterList, m), ConstructorDeclarationSyntax c => Parameters(c.ParameterList, c), _ => null };
             var memberKind = member is ConstructorDeclarationSyntax ? "constructor" : member is MethodDeclarationSyntax ? "method" : member is FieldDeclarationSyntax ? "field" : "property";
             var implementation = member switch {
                 MethodDeclarationSyntax m => m.ExpressionBody?.Expression.ToString() ?? m.Body?.ToString(),
@@ -376,8 +389,16 @@ static string? Caption(string? value)
 static string Summary(MemberDeclarationSyntax member)
 {
     var leading = member.GetLeadingTrivia().ToFullString();
+    if (Documentation(member) is { } documentation)
+        return Regex.Replace(documentation.Element("summary")?.Value ?? "", @"\s+", " ").Trim();
+    return string.Join(" ", leading.Split('\n').Select(line => line.Trim()).Where(line => line.StartsWith("//") && !line.StartsWith("///")).Select(line => line[2..].Trim())).Trim();
+}
+
+static XElement? Documentation(MemberDeclarationSyntax member)
+{
+    var leading = member.GetLeadingTrivia().ToFullString();
     var xmlText = string.Join('\n', leading.Split('\n').Where(line => line.TrimStart().StartsWith("///")).Select(line => line.TrimStart()[3..]));
     if (!string.IsNullOrWhiteSpace(xmlText))
-        try { return Regex.Replace(XElement.Parse("<doc>" + xmlText + "</doc>").Element("summary")?.Value ?? "", @"\s+", " ").Trim(); } catch { }
-    return string.Join(" ", leading.Split('\n').Select(line => line.Trim()).Where(line => line.StartsWith("//") && !line.StartsWith("///")).Select(line => line[2..].Trim())).Trim();
+        try { return XElement.Parse("<doc>" + xmlText + "</doc>"); } catch (System.Xml.XmlException) { }
+    return null;
 }
