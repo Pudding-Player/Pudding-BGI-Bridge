@@ -6,7 +6,7 @@
 
 [Pudding](https://github.com/Pudding-Player/Pudding) 接入 BetterGI（原神）的桥与配套插件。
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPL--3.0--only-blue.svg)](LICENSE) ![Platform](https://img.shields.io/badge/Platform-Windows-0078D6.svg) ![Language](https://img.shields.io/badge/.NET%208-blueviolet.svg)
+[![License: GPL v3](https://img.shields.io/badge/License-GPL%20v3-blue.svg)](LICENSE) ![Platform](https://img.shields.io/badge/Platform-Windows-0078D6.svg) ![Language](https://img.shields.io/badge/.NET%208-blueviolet.svg)
 
 [Pudding 主仓](https://github.com/Pudding-Player/Pudding) · [BetterGI](https://github.com/babalae/better-genshin-impact) · [桥说明](bgi-bridge/README.md)
 
@@ -38,4 +38,4 @@ bgi-bridge\build.cmd
 
 ## 许可
 
-本仓库以 [GNU GPL v3.0（GPL-3.0-only）](LICENSE) 发布，Copyright © 2026 Pudding contributors。BetterGI 与第三方依赖分别遵循其原许可与资源使用条件。
+本仓库以 [GPL v3](LICENSE) 发布，Copyright © 2026 Pudding contributors。BetterGI 与第三方依赖分别遵循其原许可与资源使用条件。
