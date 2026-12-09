@@ -22,7 +22,7 @@
 
 ## 接入
 
-主仓通过 `scripts/bridges.lock.json` 锁定本仓提交，构建脚本自动获取并组装。Windows 安装布局为 `plugins/bgi/pudding-bgi-provider.exe` 与 `plugins/bgi/bridge/`（原生组件与空凭据模板 `bridge.config.example.json`）。用户 `bridge.config.json` 由桥在 `PUDDING_PLUGIN_DATA_DIR` 下管理，主仓不再写入，也不参与安装包。桥不自动启动 BetterGI 或游戏。
+主仓通过 `scripts/bridges.lock.json` 锁定本仓提交，构建脚本自动获取并组装。Windows 安装布局为 `plugins/bgi/pudding-bgi-provider.exe` 与 `plugins/bgi/bridge/`（原生组件与空凭据模板 `bridge.config.example.json`）。用户 `bridge.config.json` 由 provider 在 `PUDDING_PLUGIN_DATA_DIR` 下管理，主仓不再写入，也不参与安装包。自身配置不存在时，provider 以同一安装根内的旧桥配置（`bridge/bridge.config.json`、`bridge.config.json`）为起始设置并沿用其中合法的绝对 `userDirectory`，旧文件只读保持原样；配置里记住的 `bettergiPath` 只在用户要求启动而 BetterGI 未运行时复用。桥不自动启动 BetterGI 或游戏。
 
 ## 构建
 

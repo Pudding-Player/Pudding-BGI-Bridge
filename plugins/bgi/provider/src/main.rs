@@ -342,19 +342,19 @@ fn tools() -> Result<Vec<Tool>, ErrorData> {
             "connection.connect",
             "连接 BetterGI",
             "让本插件连上 BetterGI 自身的桥。默认连接已经在运行的 BetterGI 实例；桥已在监听时直接复用，\
-             断开过的只重新打开开关。只有用户主动要求启动时才传 startIfNotRunning 与 bettergiPath，\
-             并只启动该路径下确实存在的 BetterGI.exe。",
+             断开过的只重新打开开关。只有用户主动要求启动时才传 startIfNotRunning，并传 bettergiPath \
+             或沿用本插件此前记住的、仍存在的 BetterGI.exe。",
             json!({
                 "type": "object",
                 "properties": {
                     "bettergiPath": {
                         "type": "string",
-                        "description": "BetterGI 安装目录或 BetterGI.exe 的绝对路径；不扫描其他位置。"
+                        "description": "BetterGI 安装目录或 BetterGI.exe 的绝对路径；省略时沿用本插件记住的路径，没有则不启动宿主。"
                     },
                     "startIfNotRunning": {
                         "type": "boolean",
                         "default": false,
-                        "description": "仅当用户明确要求启动 BetterGI 时为 true，且必须同时给出 bettergiPath。"
+                        "description": "仅当用户明确要求启动 BetterGI 时为 true。"
                     }
                 },
                 "additionalProperties": false
@@ -481,7 +481,8 @@ fn tools() -> Result<Vec<Tool>, ErrorData> {
             "recovery.list",
             "列出可恢复的配置记录",
             "列出本机 BetterGI 配置的变更记录，供 preview 与 restore 选取 changeId 与 recordVersion。\
-             BetterGI 未连接时也可使用。",
+             同一配置文件与快照的备份只列最早一条；statusKey 原样交给 recovery.status 查询，\
+             preRestore 表示它是恢复操作留下的记录。BetterGI 未连接时也可使用。",
             json!({
                 "type": "object",
                 "properties": {},
@@ -508,7 +509,8 @@ fn tools() -> Result<Vec<Tool>, ErrorData> {
             "recovery.preview",
             "预览恢复内容",
             "按 changeId 与 recordVersion 预览恢复会改动的配置路径和差异，不写入任何文件。\
-             BetterGI 未连接时也可使用。",
+             返回里的 restoreArguments 是 recovery.restore 的参数：在线只有 planId，\
+             离线是 changeId、recordVersion、currentVersion、mode、paths。BetterGI 未连接时也可使用。",
             json!({
                 "type": "object",
                 "properties": {
@@ -697,7 +699,7 @@ impl BgiProvider {
         };
         // 只提交一次；等待失败也不重新提交。
         let (status, accepted) = self.submit(conn, id, true, arguments).await?;
-        match self.settle(conn, context, &id, status, &accepted).await? {
+        match self.settle(conn, context, id, status, &accepted).await? {
             Some(job) => Ok(job),
             // 这个工具声明等待到完成，没有 jobId 就等不到，不能把受理当结果。
             None => Err(Failure::business(format!(
@@ -779,10 +781,10 @@ impl BgiProvider {
             .and_then(job_state)
             .unwrap_or("未知")
             .to_string();
-        if let Ok(job) = before {
-            if is_terminal(&job) {
-                return Ok(job);
-            }
+        if let Ok(job) = before
+            && is_terminal(&job)
+        {
+            return Ok(job);
         }
         let cancel = self.job(conn, job_id, true).await;
         let cancel_note = match &cancel {
@@ -797,10 +799,10 @@ impl BgiProvider {
         };
         tokio::time::sleep(Duration::from_millis(POLL_MIN_MS)).await;
         let after = self.job(conn, job_id, false).await;
-        if let Ok(job) = after {
-            if is_terminal(&job) {
-                return Ok(job);
-            }
+        if let Ok(job) = after
+            && is_terminal(&job)
+        {
+            return Ok(job);
         }
         Err(Failure::business(format!(
             "调用已取消：任务 {job_id} 尚未到终态（最后状态 {last_state}），{cancel_note}；\
@@ -928,7 +930,8 @@ impl ServerHandler for BgiProvider {
             ))
             .with_instructions(
                 "BetterGI 桥的 MCP 转发器。先调用 connection.status 确认连接，未连接时调用 \
-                 connection.connect（只有用户主动要求启动才传 startIfNotRunning 与 bettergiPath）；\
+                 connection.connect（只有用户主动要求启动才传 startIfNotRunning，并给出 bettergiPath \
+                 或沿用记住的路径）；\
                  只读用 api.read，写入用 api.invoke，它等到桥的 Job 终态才返回；\
                  Job 的 completed 不等于业务达成，要看 verification。定时运行配置组用 run_script_groups，\
                  退出原神用 close_game；两者都等到桥的 Job 终态才返回。定时结束要关掉 BetterGI 本身用 \

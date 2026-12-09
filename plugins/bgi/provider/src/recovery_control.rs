@@ -1,14 +1,16 @@
 //! BGI 插件自己的配置恢复，供桌面 control 的 recovery.* 使用；这些工具不进入模型工具表。
 //!
-//! - 离线部分只运行安装包里的 BgiBridge.Recovery.exe 及随它的三个库/manifest 文件。它与桥组件同源，
+//! - 离线部分只运行安装包里的 BgiBridge.Recovery.exe 及随它的库/manifest 文件（含 BgiBridge.dll）。它与桥组件同源，
 //!   按桥自己的惯例复制到插件数据下的 recovery\ 再运行：它从自己所在目录读 bridge.config.json 的
 //!   userDirectory，这里放上本插件那份配置，使它看到的改动记录与注入 BetterGI 的桥是同一份。
 //! - 不读取 BetterGI 的 User/config，不替用户挑选目标或记录，不删除任何历史记录。
 //! - 在线部分走桥已有的 bgi.preview_setting_restore / bgi.commit_settings 与 Job 核验；桥不支持、
 //!   未连接或没有可信回执时如实说明。
 //! - 恢复程序的输出只在解析成 ok/result/error 后进入结果，stderr 丢弃，错误文字不带凭据。
+//! - 恢复配置与连接共用同一来源和同一 userDirectory。
 
 use std::{
+    collections::HashSet,
     io::Read,
     path::{Path, PathBuf},
     process::{Command, ExitStatus, Stdio},
@@ -21,14 +23,16 @@ use serde_json::{Map, Value, json};
 
 use super::{
     BgiProvider, CONFIG_FILE, Connection, Failure, arg_str, body_text,
-    connection_control::data_dir, job_state, required,
+    connection_control::{data_dir, read_settings, user_directory},
+    job_state, required,
 };
 
 const RECOVERY_EXE: &str = "BgiBridge.Recovery.exe";
 /// 恢复程序与它自带的库和 manifest；与原生桥放在同一目录。
-const RECOVERY_FILES: [&str; 4] = [
+const RECOVERY_FILES: [&str; 5] = [
     "BgiBridge.Recovery.exe",
     "BgiBridge.Recovery.dll",
+    "BgiBridge.dll",
     "BgiBridge.Recovery.runtimeconfig.json",
     "BgiBridge.Recovery.deps.json",
 ];
@@ -41,6 +45,10 @@ const ONLINE_WAIT: Duration = Duration::from_secs(30);
 const MAX_ITEMS: usize = 256;
 const METHOD_PREVIEW_RESTORE: &str = "bgi.preview_setting_restore";
 const METHOD_COMMIT_SETTINGS: &str = "bgi.commit_settings";
+
+fn non_empty(value: &Value) -> Option<&str> {
+    value.as_str().map(str::trim).filter(|s| !s.is_empty())
+}
 
 /// 原生桥文件所在的 bridge\：发布布局下与 provider 目录同级，开发布局下与 provider 同目录。
 fn source_dir() -> Result<PathBuf, Failure> {
@@ -81,36 +89,11 @@ fn work_dir(data: &Path) -> Result<PathBuf, Failure> {
     Ok(work)
 }
 
-/// 本插件的 bridge.config.json 原样带给恢复程序；数据根沿用配置里的绝对路径，缺省与连接时一样是
-/// 插件数据下的 user\。只写进 recovery\ 里的副本，不改插件数据里的那一份。
+/// 与连接同一来源的设置原样带给恢复程序；数据根沿用配置里的绝对路径，缺省与连接时一样是
+/// 插件数据下的 user\。只写进 recovery\ 里的副本。
 fn settings_for(data: &Path) -> Result<Value, Failure> {
-    let path = data.join(CONFIG_FILE);
-    let raw = if path.is_file() {
-        std::fs::read_to_string(&path)
-            .map_err(|e| Failure::business(format!("无法读取 {CONFIG_FILE}：{e}")))?
-    } else {
-        String::new()
-    };
-    let mut settings: Value = if raw.trim().is_empty() {
-        json!({})
-    } else {
-        serde_json::from_str(&raw)
-            .map_err(|e| Failure::business(format!("{CONFIG_FILE} 无法解析：{e}")))?
-    };
-    if !settings.is_object() {
-        return Err(Failure::business(format!(
-            "{CONFIG_FILE} 不是 JSON 对象；请修复它后重试"
-        )));
-    }
-    let configured = settings["userDirectory"]
-        .as_str()
-        .map(str::trim)
-        .filter(|root| !root.is_empty())
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute());
-    if configured.is_none() {
-        settings["userDirectory"] = json!(data.join("user").to_string_lossy());
-    }
+    let mut settings = read_settings(data, &source_dir()?)?;
+    settings["userDirectory"] = json!(user_directory(&settings, data).to_string_lossy());
     Ok(settings)
 }
 
@@ -331,6 +314,60 @@ async fn helper(arguments: Vec<String>, destructive: bool) -> Result<Value, Fail
     run_helper(&work, arguments, destructive).await
 }
 
+/// 列表的展示适配：同一 (configPath, snapshotDigest) 的快照只留首条，hostExecutable 改名
+/// statusKey（recovery.status 仍按它查询），恢复留下的记录标 preRestore。
+fn adapt_list(mut result: Value) -> Value {
+    let Some(records) = result.get_mut("records").and_then(Value::as_array_mut) else {
+        return result;
+    };
+    let mut seen = HashSet::new();
+    records.retain_mut(|record| {
+        if record.get("kind").and_then(Value::as_str) == Some("snapshot")
+            && let (Some(config_path), Some(digest)) = (
+                non_empty(&record["configPath"]),
+                non_empty(&record["snapshotDigest"]),
+            )
+            && !seen.insert((config_path.to_owned(), digest.to_owned()))
+        {
+            return false;
+        }
+        let Some(fields) = record.as_object_mut() else {
+            return true;
+        };
+        let is_restore = matches!(
+            fields.get("operation").and_then(Value::as_str),
+            Some("setting-restore" | "offline-restore")
+        );
+        fields.insert("preRestore".to_string(), json!(is_restore));
+        if let Some(host) = fields.remove("hostExecutable") {
+            fields.insert("statusKey".to_string(), host);
+        }
+        true
+    });
+    result
+}
+
+/// 离线恢复参数；currentVersion 是恢复前核对对象未变的字段，只在可应用时给出。
+fn offline_arguments(
+    result: &Value,
+    id: &str,
+    version: &str,
+    mode: &str,
+    paths: &[String],
+) -> Option<Value> {
+    if result.get("canApply") != Some(&Value::Bool(true)) {
+        return None;
+    }
+    let current = non_empty(&result["currentVersion"])?;
+    Some(json!({
+        "changeId": id,
+        "recordVersion": version,
+        "currentVersion": current,
+        "mode": mode,
+        "paths": paths,
+    }))
+}
+
 async fn preview(
     provider: &BgiProvider,
     conn: Option<&Connection>,
@@ -370,6 +407,13 @@ async fn preview(
         || !result.is_object()
         || result.get("hostRunning") != Some(&Value::Bool(true))
     {
+        let arguments = offline_arguments(&result, &id, &version, &mode, &paths);
+        if let Some(fields) = result.as_object_mut() {
+            fields.insert("online".to_string(), json!(false));
+            if let Some(arguments) = arguments {
+                fields.insert("restoreArguments".to_string(), arguments);
+            }
+        }
         return Ok(result);
     }
     let online = match conn {
@@ -399,7 +443,18 @@ async fn preview(
         }
     };
     match online {
-        Ok(value) => Ok(value),
+        Ok(mut value) => {
+            let plan = (value.get("canApply") == Some(&Value::Bool(true)))
+                .then(|| non_empty(&value["planId"]).map(str::to_owned))
+                .flatten();
+            if let Some(fields) = value.as_object_mut() {
+                fields.insert("online".to_string(), json!(true));
+                if let Some(plan) = plan {
+                    fields.insert("restoreArguments".to_string(), json!({ "planId": plan }));
+                }
+            }
+            Ok(value)
+        }
         Err(e) => {
             // 离线预览照常返回，只把在线部分标成不可用并说明原因。
             let message = match conn {
@@ -410,6 +465,7 @@ async fn preview(
             result["reason"] = json!(format!(
                 "在线恢复未就绪：{message}。可重新连接 BetterGI，或退出它后离线恢复。"
             ));
+            result["online"] = json!(false);
             Ok(result)
         }
     }
@@ -561,7 +617,7 @@ pub(crate) async fn dispatch(
     match name {
         "recovery.list" => {
             only_keys(args, name, &[])?;
-            helper(vec!["list".to_string()], false).await
+            Ok(adapt_list(helper(vec!["list".to_string()], false).await?))
         }
         "recovery.status" => {
             only_keys(args, name, &["targets"])?;

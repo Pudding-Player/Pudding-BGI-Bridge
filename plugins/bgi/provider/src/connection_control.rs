@@ -5,9 +5,13 @@
 //!   不解析任何 BGI 游戏数据。
 //! - 配置就是原生桥的 bridge.config.json，字段与 bgi-bridge/managed/BridgeConfig.cs 一致，由本插件
 //!   拥有并放在 PUDDING_PLUGIN_DATA_DIR 下；不维护第二套格式，不改 Pudding 根配置。
+//! - 自身配置不存在时，起始设置依次取同一安装根内的旧桥配置（安装根\bridge\ 与安装根平铺）、
+//!   再取安装包模板；旧文件只读，其中合法的绝对 userDirectory 沿用为数据根。
+//! - 自身配置记住用户给出过、或由已认证 /info 与进程映像核实过的 BetterGI.exe，只在用户要求
+//!   启动而宿主未运行时复用。
 //! - 注入只用安装包内的 BgiBridge.Injector.exe，目标固定为 BetterGI.exe，不引入别的注入手段，
 //!   也不调用任意进程。注入器的输出不进 MCP，错误文字不带 token。
-//! - 只有用户主动要求启动、且给出了明确存在的 BetterGI.exe 时才启动宿主；不扫描目录找安装位置。
+//! - 只在用户主动要求启动、宿主未运行且有可用的 BetterGI.exe 时才启动宿主；不扫描目录找安装位置。
 //! - 桥加载进 BetterGI 后 DLL 被锁到进程退出，所以按桥自己的惯例把明确清单复制到插件数据下的
 //!   runtime\ 再注入；不用系统 Temp。
 
@@ -34,6 +38,10 @@ const RUNTIME_FILES: [&str; 5] = [
     "BgiBridge.runtimeconfig.json",
     "BgiBridge.deps.json",
 ];
+/// 自身配置里记住的 BetterGI.exe；原生桥忽略它。
+const HOST_PATH_KEY: &str = "bettergiPath";
+/// 旧桥配置的大小上限，超出的不当配置读。
+const LEGACY_FILE_LIMIT: usize = 2 * 1024 * 1024;
 /// 注入器自身等待加载的上限是 60 秒。
 const INJECTOR_WAIT: Duration = Duration::from_secs(65);
 const LIST_WAIT: Duration = Duration::from_secs(10);
@@ -279,19 +287,18 @@ fn close_os_error(what: &str) -> Failure {
     Failure::business(format!("{what}失败：{error}"))
 }
 
-/// 打开桥自报的进程，核对映像名与官方来源，并记下属于它的顶层窗口。
+/// 打开桥自报的进程并核对映像是 BetterGI.exe，返回持有的句柄与映像路径。
+/// 句柄由调用方握住：握住期间该 PID 不会被别的进程复用。
 #[cfg(windows)]
-fn open_host(pid: u32) -> Result<HostProcess, Failure> {
+fn host_image(pid: u32) -> Result<(std::os::windows::io::OwnedHandle, PathBuf), Failure> {
     use std::os::windows::{
         ffi::OsStringExt,
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
     };
-    use windows_sys::Win32::Foundation::{HWND, LPARAM};
     use windows_sys::Win32::System::Threading::{
         OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
         QueryFullProcessImageNameW,
     };
-    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId};
 
     // 进程退出后 PID 会被系统复用；句柄一旦打开就固定指向这个进程。
     let opened = unsafe {
@@ -304,19 +311,15 @@ fn open_host(pid: u32) -> Result<HostProcess, Failure> {
     if opened.is_null() {
         return Err(close_os_error("打开 BetterGI 进程"));
     }
-    // 句柄交给 HostProcess 持有：下面任何一步失败，都随它一起释放。
-    let mut host = HostProcess {
-        // 上面已确认 opened 非空，由 OwnedHandle 独占并在 Drop 时关闭。
-        handle: unsafe { OwnedHandle::from_raw_handle(opened) },
-        windows: Vec::new(),
-    };
-    let handle = host.handle.as_raw_handle();
+    // opened 上面已确认非空，由 OwnedHandle 独占并在 Drop 时关闭。
+    let handle = unsafe { OwnedHandle::from_raw_handle(opened) };
 
     let mut buffer = vec![0u16; 32768];
     // 入参是缓冲区容量，返回时改写为实际写入的字符数。
     let mut length = buffer.len() as u32;
-    let queried =
-        unsafe { QueryFullProcessImageNameW(handle, 0, buffer.as_mut_ptr(), &mut length) };
+    let queried = unsafe {
+        QueryFullProcessImageNameW(handle.as_raw_handle(), 0, buffer.as_mut_ptr(), &mut length)
+    };
     if queried == 0 {
         return Err(close_os_error("读取 BetterGI 进程的映像路径"));
     }
@@ -326,10 +329,62 @@ fn open_host(pid: u32) -> Result<HostProcess, Failure> {
         .and_then(|name| name.to_str())
         .is_some_and(|name| name.eq_ignore_ascii_case(HOST_PROCESS));
     if !is_host {
+        return Err(Failure::business("桥报告的进程不是 BetterGI.exe"));
+    }
+    Ok((handle, image))
+}
+
+#[cfg(not(windows))]
+fn host_image(_pid: u32) -> Result<(PathBuf, PathBuf), Failure> {
+    Err(Failure::business("BetterGI 连接目前仅支持 Windows。"))
+}
+
+/// 当前已连接的 BetterGI 的映像路径：/info 须自报官方来源，握住该进程句柄核对映像，
+/// 期间再取一次 /info 确认实例与 PID 不变；任何一步不成立都不给出路径。
+async fn verified_host_path(conn: &Connection, first: &Value) -> Result<PathBuf, Failure> {
+    let (instance_id, pid) = close_target(first)?;
+    let is_official = |info: &Value| info["hostOrigin"]["state"].as_str() == Some("official");
+    if !is_official(first) {
         return Err(Failure::business(
-            "桥报告的进程不是 BetterGI.exe，拒绝关闭；没有发送关闭请求。",
+            "这个 BetterGI 不是官方版本，不记它的路径。",
         ));
     }
+    let opened = tokio::task::spawn_blocking(move || host_image(pid))
+        .await
+        .map_err(|e| Failure::business(format!("核对 BetterGI 进程失败：{e}")))??;
+    let second = live_info(conn).await?;
+    let (instance_again, pid_again) = close_target(&second)?;
+    if instance_again != instance_id || pid_again != pid || !is_official(&second) {
+        return Err(Failure::business(
+            "BetterGI 的实例或进程在核对期间发生了变化，不记它的路径。",
+        ));
+    }
+    Ok(opened.1)
+}
+
+/// 写进自身配置的 BetterGI 路径：用户这次给出的优先，其次取当前已连接实例的映像。
+async fn host_path_to_remember(
+    executable: Option<&Path>,
+    conn: &Connection,
+    info: &Value,
+) -> Option<PathBuf> {
+    match executable {
+        Some(path) => Some(path.to_path_buf()),
+        None => verified_host_path(conn, info).await.ok(),
+    }
+}
+
+#[cfg(windows)]
+fn open_host(pid: u32) -> Result<HostProcess, Failure> {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId};
+
+    let (handle, _) = host_image(pid)?;
+    // 句柄交给 HostProcess 持有：下面任何一步失败，都随它一起释放。
+    let mut host = HostProcess {
+        handle,
+        windows: Vec::new(),
+    };
 
     struct Collector {
         pid: u32,
@@ -427,13 +482,7 @@ pub(crate) async fn connect(args: &Map<String, Value>) -> Result<Value, Failure>
             "connection.connect 只接受 bettergiPath 与 startIfNotRunning",
         ));
     }
-    if start_requested && bettergi_path.is_none() {
-        return Err(Failure::usage(
-            "startIfNotRunning 需要同时给出 bettergiPath",
-        ));
-    }
-    // 启动宿主必须同时满足：用户主动要求、给出了明确存在且可验证的 BetterGI.exe。
-    let executable = match &bettergi_path {
+    let supplied = match &bettergi_path {
         Some(raw) => Some(host_executable(raw)?),
         None => None,
     };
@@ -444,6 +493,7 @@ pub(crate) async fn connect(args: &Map<String, Value>) -> Result<Value, Failure>
         .map_err(|e| Failure::business(format!("无法创建本插件数据目录：{e}")))?;
     let source = bridge_dir()?;
     let mut settings = read_settings(&data, &source)?;
+    let executable = supplied.or_else(|| remembered_host(&settings));
     let preferred = settings["listen"]
         .as_str()
         .filter(|listen| !listen.trim().is_empty())
@@ -451,6 +501,7 @@ pub(crate) async fn connect(args: &Map<String, Value>) -> Result<Value, Failure>
         .to_string();
     let mut conn =
         Connection::from_listen(&preferred, current_token(&settings)).map_err(Failure::business)?;
+    let user_dir = user_directory(&settings, &data);
 
     // 桥已经在监听：复用实况，最多把断开的开关重新打开，不重新注入。
     let probe = conn.probe();
@@ -461,6 +512,16 @@ pub(crate) async fn connect(args: &Map<String, Value>) -> Result<Value, Failure>
         } else {
             false
         };
+        // 握手成立后自身配置必须已经存在，后续 status 与调用都读它。
+        let remembered = host_path_to_remember(executable.as_deref(), &conn, &info).await;
+        settings["enabled"] = json!(true);
+        settings["listen"] = json!(conn.listen_text());
+        settings["token"] = json!(conn.token);
+        settings["userDirectory"] = json!(user_dir.to_string_lossy());
+        if let Some(path) = remembered {
+            settings[HOST_PATH_KEY] = json!(path.to_string_lossy());
+        }
+        write_settings(&data.join(CONFIG_FILE), &settings)?;
         return Ok(json!({
             "connected": true,
             "enabled": true,
@@ -472,7 +533,6 @@ pub(crate) async fn connect(args: &Map<String, Value>) -> Result<Value, Failure>
         }));
     }
 
-    let user_dir = data.join("user");
     let port = conn.base.port().unwrap_or_default();
     let mut listen_changed = false;
     if !port_free(port) {
@@ -488,14 +548,18 @@ pub(crate) async fn connect(args: &Map<String, Value>) -> Result<Value, Failure>
         listen_changed = true;
     }
 
-    // 默认连接已运行的实例；只有用户主动要求时才启动宿主。
-    let launched = if start_requested && executable.is_some() {
-        if !host_running(&source, &user_dir).await? {
-            let executable = executable.as_deref().expect("start_requested 时已校验入口");
+    // 默认连接已运行的实例；只有用户主动要求且宿主未运行时才启动它。
+    let launched = if start_requested {
+        if host_running(&source, &user_dir).await? {
+            false
+        } else {
+            let executable = executable.as_deref().ok_or_else(|| {
+                Failure::usage(
+                    "startIfNotRunning 需要 BetterGI.exe：请先手动启动一次 BetterGI，或给出 bettergiPath。",
+                )
+            })?;
             launch_host(executable, &source, &user_dir).await?;
             true
-        } else {
-            false
         }
     } else {
         false
@@ -505,8 +569,11 @@ pub(crate) async fn connect(args: &Map<String, Value>) -> Result<Value, Failure>
     settings["enabled"] = json!(true);
     settings["listen"] = json!(listen);
     settings["token"] = json!(conn.token);
-    // 桥的日志与改动记录落在插件数据下，不写回安装目录。
+    // 桥的日志与改动记录落在 userDirectory 指向的数据根，不写回安装目录。
     settings["userDirectory"] = json!(user_dir.to_string_lossy());
+    if let Some(path) = executable.as_deref() {
+        settings[HOST_PATH_KEY] = json!(path.to_string_lossy());
+    }
     write_settings(&data.join(CONFIG_FILE), &settings)?;
 
     let runtime = runtime_copy(&source, &data, &settings)?;
@@ -531,6 +598,12 @@ pub(crate) async fn connect(args: &Map<String, Value>) -> Result<Value, Failure>
         )));
     };
     set_enabled(&conn, &info, true).await?;
+    if let Some(path) = host_path_to_remember(executable.as_deref(), &conn, &info).await
+        && settings[HOST_PATH_KEY].as_str().map(PathBuf::from) != Some(path.clone())
+    {
+        settings[HOST_PATH_KEY] = json!(path.to_string_lossy());
+        write_settings(&data.join(CONFIG_FILE), &settings)?;
+    }
     Ok(json!({
         "connected": true,
         "enabled": true,
@@ -549,10 +622,10 @@ fn port_free(port: u16) -> bool {
 
 fn allocate_listen(start: u16) -> Result<String, Failure> {
     for offset in 0..PORT_SPAN {
-        if let Some(port) = start.checked_add(offset) {
-            if port_free(port) {
-                return Ok(format!("127.0.0.1:{port}"));
-            }
+        if let Some(port) = start.checked_add(offset)
+            && port_free(port)
+        {
+            return Ok(format!("127.0.0.1:{port}"));
         }
     }
     Err(Failure::business(
@@ -560,22 +633,40 @@ fn allocate_listen(start: u16) -> Result<String, Failure> {
     ))
 }
 
-/// 插件数据里的 bridge.config.json；没有就用安装包里的空凭据模板，再没有就只靠缺省值。
-fn read_settings(data: &Path, source: &Path) -> Result<Value, Failure> {
+/// 起始设置：插件数据里的 bridge.config.json；没有时依次取同一安装根内的旧桥配置，
+/// 再取安装包里的模板，都没有就是空对象。
+pub(crate) fn read_settings(data: &Path, source: &Path) -> Result<Value, Failure> {
     let own = data.join(CONFIG_FILE);
-    let raw = if own.is_file() {
-        std::fs::read_to_string(&own)
-            .map_err(|e| Failure::business(format!("无法读取 {CONFIG_FILE}：{e}")))?
-    } else {
-        let template = source.join(CONFIG_TEMPLATE);
-        if template.is_file() {
-            std::fs::read_to_string(&template)
-                .map_err(|e| Failure::business(format!("无法读取 {CONFIG_TEMPLATE}：{e}")))?
-        } else {
-            String::new()
+    if own.is_file() {
+        return parse_settings(
+            &std::fs::read_to_string(&own)
+                .map_err(|e| Failure::business(format!("无法读取 {CONFIG_FILE}：{e}")))?,
+        );
+    }
+    for legacy in legacy_configs() {
+        // 旧文件读不了、过大或损坏时当作没有，仍按模板和缺省值开始。
+        let raw = std::fs::read(&legacy)
+            .ok()
+            .filter(|bytes| bytes.len() <= LEGACY_FILE_LIMIT)
+            .and_then(|bytes| String::from_utf8(bytes).ok());
+        if let Some(raw) = raw
+            && let Ok(settings) = parse_settings(&raw)
+        {
+            return Ok(settings);
         }
-    };
-    let mut value: Value = serde_json::from_str(&raw).map_err(|e| {
+    }
+    let template = source.join(CONFIG_TEMPLATE);
+    if template.is_file() {
+        return parse_settings(
+            &std::fs::read_to_string(&template)
+                .map_err(|e| Failure::business(format!("无法读取 {CONFIG_TEMPLATE}：{e}")))?,
+        );
+    }
+    Ok(json!({}))
+}
+
+fn parse_settings(raw: &str) -> Result<Value, Failure> {
+    let mut value: Value = serde_json::from_str(raw).map_err(|e| {
         Failure::business(format!("{CONFIG_FILE} 无法解析：{e}；请修复或删除它后重试"))
     })?;
     if !value.is_object() {
@@ -583,12 +674,74 @@ fn read_settings(data: &Path, source: &Path) -> Result<Value, Failure> {
             "{CONFIG_FILE} 不是 JSON 对象；请修复或删除它后重试"
         )));
     }
-    // 模板里的说明键不带回写到数据目录。
+    // 说明键不带回写到数据目录。
     value
         .as_object_mut()
         .expect("上面已确认是对象")
         .retain(|key, _| !key.starts_with("//"));
     Ok(value)
+}
+
+/// 本插件所在的 <安装根>\plugins\bgi\；其他布局里没有已知的旧桥配置。
+fn legacy_root() -> Option<PathBuf> {
+    let exe_dir = exe_dir().ok()?;
+    let is_layout = exe_dir.file_name()?.to_str()?.eq_ignore_ascii_case("bgi")
+        && exe_dir
+            .parent()?
+            .file_name()?
+            .to_str()?
+            .eq_ignore_ascii_case("plugins");
+    if !is_layout {
+        return None;
+    }
+    Some(exe_dir.parent()?.parent()?.to_path_buf())
+}
+
+/// 安装根内两个已知位置的旧桥配置，先 bridge\ 后平铺：只认普通文件、
+/// 解析后仍直接位于安装根内对应目录的文件。
+fn legacy_configs() -> Vec<PathBuf> {
+    let Some(root) = legacy_root() else {
+        return Vec::new();
+    };
+    let Ok(real_root) = std::fs::canonicalize(&root) else {
+        return Vec::new();
+    };
+    [
+        root.join("bridge").join(CONFIG_FILE),
+        root.join(CONFIG_FILE),
+    ]
+    .into_iter()
+    .filter(|path| {
+        let ordinary = std::fs::symlink_metadata(path)
+            .is_ok_and(|attributes| attributes.is_file() && !attributes.file_type().is_symlink());
+        let parent = path
+            .parent()
+            .and_then(|parent| std::fs::canonicalize(parent).ok());
+        let inside = match (parent, std::fs::canonicalize(path).ok()) {
+            (Some(parent), Some(real)) => {
+                parent.starts_with(&real_root) && real.parent() == Some(parent.as_path())
+            }
+            _ => false,
+        };
+        ordinary && inside
+    })
+    .collect()
+}
+
+/// 数据根：沿用配置里的绝对 userDirectory，否则是插件数据下的 user\。
+pub(crate) fn user_directory(settings: &Value, data: &Path) -> PathBuf {
+    settings["userDirectory"]
+        .as_str()
+        .map(str::trim)
+        .filter(|root| !root.is_empty())
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| data.join("user"))
+}
+
+/// 自身配置里记住的 BetterGI.exe：仍在且是普通文件才可复用。
+fn remembered_host(settings: &Value) -> Option<PathBuf> {
+    host_executable(settings[HOST_PATH_KEY].as_str()?).ok()
 }
 
 /// 复用非空 token，缺则生成。
@@ -839,7 +992,7 @@ async fn inject(dir: &Path, user_dir: &Path) -> Result<(), Failure> {
             5 => {
                 "未能选定 BetterGI 进程：请先启动 BetterGI，保持仅一个实例，并确认 Pudding 具有管理员权限。"
             }
-            6 | 7 | 8 | 9 => "没能把桥载入 BetterGI。请确认 Pudding 以管理员身份运行，然后重试。",
+            6..=9 => "没能把桥载入 BetterGI。请确认 Pudding 以管理员身份运行，然后重试。",
             10 => "连接超时。请重启 BetterGI 后再试。",
             11 => "BetterGI 里已经加载过桥，但配置的地址上没有响应。请退出 BetterGI 后重新连接。",
             12 => "请使用 64 位的 BetterGI。",

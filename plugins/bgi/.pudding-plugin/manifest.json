@@ -3,7 +3,7 @@
   "id": "bgi",
   "name": "BetterGI",
   "version": "0.1.0",
-  "description": "BetterGI 的配置、任务与界面命令，以及配套的领域说明。",
+  "description": "开源的《原神》视觉辅助工具，支持自动拾取、剧情对话、钓鱼和地图追踪。",
   "skills": ["./skills"],
   "controls": {
     "status": "plugin.bgi.connection.status",
