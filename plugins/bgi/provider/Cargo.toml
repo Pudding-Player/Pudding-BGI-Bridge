@@ -1,0 +1,23 @@
+[package]
+name = "pudding-bgi-provider"
+version = "0.1.0"
+edition = "2024"
+
+# 独立于主仓工作区：本 crate 嵌在主仓检出内，须显式声明自身的 workspace 根
+[workspace]
+
+[dependencies]
+rmcp = { version = "=3.5.1", default-features = false, features = ["server", "transport-io"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+uuid = { version = "1", features = ["v4"] }
+
+# close_tool 只用来打开并核对 BetterGI 进程、给它的窗口发 WM_CLOSE 并等待退出
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }

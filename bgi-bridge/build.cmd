@@ -30,9 +30,9 @@ set "NOBJ=%SCRATCH%\native"
 if not exist "%NOBJ%" mkdir "%NOBJ%"
 if errorlevel 1 exit /b 1
 
-rem An existing bridge.config.json contains credentials and group settings and is
-rem preserved. The tool-root config is only a seed for the first build.
-set "CFG=%ROOT%\bridge.config.json"
+rem The build never creates or moves bridge.config.json. Packaging copies the
+rem empty .example.json template; the provider creates its own user connection
+rem config on startup.
 
 echo [1/4] Locating MSVC...
 set "VCVARS="
@@ -111,11 +111,16 @@ echo Building offline recovery helper...
 dotnet build "%ROOT%\recovery\Recovery.csproj" -c Release -v quiet --nologo -p:UseSharedCompilation=false -o "%DIST%"
 if errorlevel 1 exit /b 1
 
-if not exist "%DIST%\bridge.config.json" (
-  if not exist "%CFG%" copy /y "%ROOT%\bridge.config.example.json" "%CFG%" >nul
-  copy /y "%CFG%" "%DIST%\bridge.config.json" >nul
-  if errorlevel 1 exit /b 1
+rem The provider is its own Cargo workspace. Pass the already resolved DIST so
+rem both scripts agree on the output directory.
+echo Building BGI provider...
+set "PUDDING_BUILD_OUTPUT=%DIST%"
+call "%ROOT%\..\plugins\bgi\provider\build.cmd"
+if errorlevel 1 (
+  echo    provider build failed.
+  exit /b 1
 )
+
 
 echo.
 echo Build complete: %DIST%

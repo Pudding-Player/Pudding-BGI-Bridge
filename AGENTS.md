@@ -1,9 +1,9 @@
 # Pudding bgi 桥仓
 
-本仓库独立维护桥源码、插件清单、技能和固定生成输入。与 Pudding 主仓通过 localhost HTTP 契约集成；不复制第三方工具或用户数据。
+本仓库独立维护桥源码、插件清单、技能和固定生成输入。原生组件经 localhost HTTP 契约提供服务；Pudding 只通过独立 Rust stdio provider（源码在 plugins/bgi/provider/，产物 plugins/bgi/pudding-bgi-provider.exe）与通用插件协议接入。不复制第三方工具或用户数据。
 
 - 正式源码只有当前检出一份，不创建副本或 worktree。
-- 编译输出只进入本仓库 target/；主仓组装时可通过 PUDDING_BUILD_OUTPUT 指定主仓 target/bridge/ 下的对应目录。
+- 编译输出只进入本仓库 target/：桥在 target/bridge/，provider 在 target/provider/；主仓组装时可通过 PUDDING_BUILD_OUTPUT 指定主仓 target/bridge/ 下的对应目录。
 - 临时文件使用 target/tmp/，或显式传入的 PUDDING_BUILD_TMP；禁止写系统 Temp。
 - 独立构建见 README；原生桥使用 --production，只编译产品代码，不运行宿主或游戏。
 - 不主动新增或运行测试；编译、静态契约核对与实际宿主验收分别说明。

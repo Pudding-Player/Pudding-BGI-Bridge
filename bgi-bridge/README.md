@@ -12,9 +12,9 @@
 
 ## 发布布局
 
-发布版把桥组件收在安装目录的 `bridge\` 子目录里：`bridge\` 内是 9 个 `BgiBridge.*` 文件与
-空凭据模板 `bridge.config.example.json`，主程序 `pudding.exe` 在上一级。这一整目录必须保持在一起，主程序按
-同样的相对位置查找它们。
+发布版把原生桥组件收在插件目录的 `plugins\bgi\bridge\` 里，同级的 `plugins\bgi\pudding-bgi-provider.exe`
+是独立 Rust stdio provider，随包还带空凭据模板 `bridge.config.example.json`。Pudding 只与 provider 按通用插件协议
+通信，provider 再经桥内 HTTP 调用原生组件；`plugins\bgi\` 这一整目录必须保持在一起。
 
 ## 目录
 
@@ -31,33 +31,34 @@
 build.cmd
 ```
 
-产物输出到仓库的 `target\bridge\`，各 .NET 项目的中间目录在 `target\dotnet\` 下。
-本目录不留构建产物。通常无需单独执行，`npm run dist` 会调用本脚本。
+需要 .NET 8 SDK、Visual Studio 2022 C++ Build Tools 和 Rust 稳定版工具链。
+桥产物输出到仓库的 `target\bridge\`，各 .NET 项目的中间目录在 `target\dotnet\` 下；脚本同时构建 `..\plugins\bgi\provider\` 的 provider，输出到 `target\provider\`。
+本目录不留构建产物。通常无需单独执行，`pnpm run dist` 会调用本脚本。
 
 ## 配置
 
-`bridge.config.json`（模板见 `bridge.config.example.json`）：
+`bridge.config.json`（模板见 `bridge.config.example.json`）由桥在 `PUDDING_PLUGIN_DATA_DIR` 指向的插件数据目录内创建和维护，主仓只打包空模板、不写用户配置：
 
 | 字段 | 作用 |
 |---|---|
 | `enabled` | 总开关。关掉后注入器不注入，已注入的实例对请求回 503 |
 | `listen` | 监听地址，只允许回环 |
-| `token` | 鉴权。留空时由 Pudding 首次连接时生成并写入 |
+| `token` | 鉴权。留空时由 provider 首次连接时生成并写入 |
 | `groups` | 按组开关。关掉的组不进 catalog，invoke 也拒绝 |
 | `disabledMethods` | 单方法黑名单，优先级最高 |
-| `userDirectory` | 数据根。由 Pudding 每次连接写入，指向安装目录下的 `user\`；缺失时退回桥目录下的 `user\` |
+| `userDirectory` | 数据根。由 provider 每次连接写入，指向 `PUDDING_PLUGIN_DATA_DIR` 对应的插件数据目录 |
 
 ## 运行期数据
 
-桥不改宿主目录，也不往安装目录里堆运行期产物：它的数据落在 Pudding 安装目录的
-`user\` 下，落点集中在 `managed/InstallPaths.cs`。
+桥不改宿主目录，也不往安装目录里堆运行期产物：它的数据落在 `PUDDING_PLUGIN_DATA_DIR`
+指向的插件数据目录下，落点集中在 `managed/InstallPaths.cs`。下表路径相对该数据目录。
 
 | 路径 | 内容 |
 |---|---|
 | `user\log\bridge.log` | 桥在 BetterGI 进程内的日志。BetterGI 是 WPF 应用，没有控制台 |
 | `user\data\config-changes` | 宿主配置改动记录，供回滚与重装后追溯 |
 
-`user\` 保存用户运行数据：安装与原位置更新保留它，卸载会删除程序及用户数据，不提供保留选项。需要保留记录时，应在卸载前自行导出。
+插件数据目录保存用户运行数据：安装与原位置更新保留它，卸载会删除程序及用户数据，不提供保留选项。需要保留记录时，应在卸载前自行导出。
 改动记录无法写入时由调用方报告错误。
 
 ## 开发与验证

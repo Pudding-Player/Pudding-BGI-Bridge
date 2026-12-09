@@ -17,6 +17,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - uses: dtolnay/rust-toolchain@stable
       - name: Build production bridge
         shell: cmd
         run: bgi-bridge\build.cmd

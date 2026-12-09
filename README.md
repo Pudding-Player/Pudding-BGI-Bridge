@@ -18,23 +18,23 @@
 
 - **原生引导与托管桥**（`bgi-bridge/`）：随 BetterGI 进程运行的原生组件与托管桥，执行 Pudding 提交的任务与配置修改。
 - **恢复工具**：核对 BetterGI 配置备份并在宿主未运行时恢复，操作前先备份当前文件。
-- **插件**（`plugins/bgi/`）：供 Pudding 使用的工具清单与领域技能，Pudding 据此发现和调用 BetterGI 能力。
+- **插件**（`plugins/bgi/`）：v2 插件清单、领域技能和独立 Rust stdio provider（`plugins/bgi/provider/`）。Pudding 只通过 `pudding-bgi-provider.exe` 与通用插件协议通信，provider 再经桥内 HTTP 调用原生组件。
 
 ## 接入
 
-主仓通过 `scripts/bridges.lock.json` 锁定本仓提交，构建脚本自动获取并组装；BetterGI 原生组件随安装包放入安装目录 `bridge/`。源码只保存空凭据模板，本地 `bridge.config.json` 不参与安装包。桥不自动启动 BetterGI 或游戏。
+主仓通过 `scripts/bridges.lock.json` 锁定本仓提交，构建脚本自动获取并组装。Windows 安装布局为 `plugins/bgi/pudding-bgi-provider.exe` 与 `plugins/bgi/bridge/`（原生组件与空凭据模板 `bridge.config.example.json`）。用户 `bridge.config.json` 由桥在 `PUDDING_PLUGIN_DATA_DIR` 下管理，主仓不再写入，也不参与安装包。桥不自动启动 BetterGI 或游戏。
 
 ## 构建
 
-Windows 需要 .NET 8 SDK 和 Visual Studio 2022 C++ Build Tools：
+Windows 需要 .NET 8 SDK、Visual Studio 2022 C++ Build Tools 和 Rust 稳定版工具链：
 
 ```cmd
 bgi-bridge\build.cmd
 ```
 
-产物位于 `target/bridge/`，中间文件位于 `target/dotnet/`。
+桥产物位于 `target/bridge/`，中间文件位于 `target/dotnet/`；provider 源码在 `plugins/bgi/provider/`，编译输出位于 `target/provider/`。
 
-桥协议、组件布局与验证边界的完整说明见[桥说明](bgi-bridge/README.md)，插件清单见 [`plugins/bgi/.pudding-plugin/plugin.json`](plugins/bgi/.pudding-plugin/plugin.json)。
+桥协议、组件布局与验证边界的完整说明见[桥说明](bgi-bridge/README.md)，插件清单见 [`plugins/bgi/.pudding-plugin/manifest.json`](plugins/bgi/.pudding-plugin/manifest.json)。
 
 ## 许可
 
