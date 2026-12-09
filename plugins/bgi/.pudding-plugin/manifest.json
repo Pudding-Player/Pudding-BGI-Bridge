@@ -13,8 +13,8 @@
     "recoveryStatus": "plugin.bgi.recovery.status",
     "recoveryPreview": "plugin.bgi.recovery.preview",
     "recoveryRestore": "plugin.bgi.recovery.restore",
-    "catalog": "bgi.api.search",
-    "describe": "bgi.api.describe"
+    "catalog": "plugin.bgi.api.search",
+    "describe": "plugin.bgi.api.describe"
   },
   "scheduleDefaults": {
     "closeGame": { "tool": "plugin.bgi.close_game", "arguments": {} },
