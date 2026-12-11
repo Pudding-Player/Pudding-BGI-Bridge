@@ -111,7 +111,8 @@
         "timeoutMs": 60000,
         "unattended": "forbidden",
         "deferred": true,
-        "alwaysLoad": false
+        "alwaysLoad": false,
+        "searchHint": "BetterGI 写入 修改配置 启动 派发 后台交接 配置组 一条龙"
       },
       "job.cancel": {
         "effect": "gameWrite",
@@ -136,9 +137,9 @@
         "timeoutMs": 14400000,
         "unattended": "allowed",
         "modelUsage": "none",
-        "deferred": true,
+        "deferred": false,
         "alwaysLoad": false,
-        "searchHint": "按顺序运行 BetterGI 配置组 等待任务结束"
+        "searchHint": "定时任务 明确等待 BetterGI 配置组完成 等结果"
       },
       "close_game": {
         "effect": "gameWrite",

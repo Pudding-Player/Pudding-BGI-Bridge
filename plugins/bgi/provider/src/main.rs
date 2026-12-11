@@ -278,6 +278,7 @@ fn required(value: Option<String>, key: &str) -> Result<String, Failure> {
 /// 区分调用方用法错误（MCP 协议错误）与桥侧业务失败（isError 结果）。
 struct Failure {
     usage: bool,
+    not_submitted: bool,
     message: String,
 }
 
@@ -285,6 +286,7 @@ impl Failure {
     fn usage(message: impl Into<String>) -> Self {
         Self {
             usage: true,
+            not_submitted: false,
             message: message.into(),
         }
     }
@@ -292,8 +294,14 @@ impl Failure {
     fn business(message: impl Into<String>) -> Self {
         Self {
             usage: false,
+            not_submitted: false,
             message: message.into(),
         }
+    }
+
+    fn before_dispatch(mut self) -> Self {
+        self.not_submitted = true;
+        self
     }
 }
 
@@ -306,12 +314,78 @@ fn is_success(status: u16) -> bool {
     (200..300).contains(&status)
 }
 
+fn submit_rejected_before_dispatch(status: u16, body: &Value) -> bool {
+    if body.get("jobId").is_some() || body.get("accepted") == Some(&Value::Bool(true)) {
+        return false;
+    }
+    matches!(
+        (status, body.get("code").and_then(Value::as_str)),
+        (400, Some("INVALID_ARGUMENT"))
+            | (401, Some("UNAUTHORIZED"))
+            | (
+                409,
+                Some("INSTANCE_MISMATCH" | "CATALOG_MISMATCH" | "NOT_CALLABLE")
+            )
+    ) || (matches!(status, 400 | 403 | 409 | 429) && body["submissionStatus"] == "notSubmitted")
+}
+
+#[cfg(test)]
+mod submission_tests {
+    use super::{json, submit_rejected_before_dispatch, unconfirmed_execution};
+
+    #[test]
+    fn only_definite_rejections_clear_submission_state() {
+        assert!(submit_rejected_before_dispatch(
+            409,
+            &json!({"code":"CATALOG_MISMATCH","message":"目录已变化"})
+        ));
+        assert!(submit_rejected_before_dispatch(
+            409,
+            &json!({"code":"INVALID_STATE","submissionStatus":"notSubmitted"})
+        ));
+        assert!(!submit_rejected_before_dispatch(
+            503,
+            &json!({"submissionStatus":"notSubmitted"})
+        ));
+        assert!(!submit_rejected_before_dispatch(
+            409,
+            &json!({"code":"INSTANCE_MISMATCH","jobId":"accepted-job"})
+        ));
+        assert!(!submit_rejected_before_dispatch(
+            409,
+            &json!({"code":"INVALID_STATE"})
+        ));
+    }
+
+    #[test]
+    fn missing_job_or_failed_lookup_preserves_unconfirmed_execution() {
+        for job in [None, Some("accepted-job")] {
+            let receipt = unconfirmed_execution(job, "终态待核对".into());
+            assert_eq!(receipt["termination"], "unconfirmed");
+            assert_eq!(receipt["verification"]["status"], "unknown");
+            assert_eq!(receipt.get("jobId").and_then(|id| id.as_str()), job);
+        }
+    }
+}
+
 fn job_state(job: &Value) -> Option<&str> {
     job.get("state").and_then(Value::as_str)
 }
 
 fn is_terminal(job: &Value) -> bool {
     job_state(job).is_some_and(|state| TERMINAL_JOB_STATES.contains(&state))
+}
+
+fn unconfirmed_execution(job_id: Option<&str>, reason: String) -> Value {
+    let mut receipt = json!({
+        "state": "unknown",
+        "termination": "unconfirmed",
+        "verification": { "status": "unknown", "scope": "submission", "reason": reason },
+    });
+    if let Some(id) = job_id {
+        receipt["jobId"] = json!(id);
+    }
+    receipt
 }
 
 fn tool(name: &str, title: &str, description: &str, schema: Value) -> Result<Tool, ErrorData> {
@@ -406,6 +480,8 @@ fn tools() -> Result<Vec<Tool>, ErrorData> {
             "调用 configurationWrite、gameWrite 或 hostCommand 契约的方法。只提交一次，等到桥的 Job \
              终态后原样返回该 Job，不用再用 job.get 查询。state 为 completed 只表示调用正常结束，\
              业务是否达成看 Job 里的 verification；启动原生子任务的核验只代表已交接，不代表该任务跑完。\
+             用户只要求启动或交接配置组时，用此工具调用 bgi.run_script_group 或 bgi.run_script_groups，\
+             按描述组织参数并保持 waitForCompletion=false。\
              等待失败或被取消时返回里带 jobId，不要重复提交，用 job.get 查询终态。",
             json!({
                 "type": "object",
@@ -438,8 +514,10 @@ fn tools() -> Result<Vec<Tool>, ErrorData> {
         )?,
         tool(
             "run_script_groups",
-            "按顺序运行配置组",
-            "把多个已存在的 BetterGI 配置组按顺序合成一份统一进度计划执行，并等待桥返回任务终态。\
+            "按顺序运行配置组并等待",
+            "只用于用户明确要求等待结果或定时任务绑定。把多个已存在的 BetterGI 配置组按顺序\
+             合成一份统一进度计划执行，等待桥返回任务终态。仅要求启动或提交计划时，用 api.invoke \
+             调用 bgi.run_script_groups 并保持 waitForCompletion=false。\
              waitForCompletion 由本工具固定为 true。返回的是桥的 Job 结果：state 为 completed \
              只表示调用正常结束，业务是否达成看 verification。",
             json!({
@@ -592,11 +670,15 @@ impl BgiProvider {
         write: bool,
         arguments: Value,
     ) -> Result<(u16, Value), Failure> {
-        let segments = id_segments(id)?;
-        let describe_url = endpoint(&conn.base, &["bridge", "v1", "catalog"], &segments)?;
-        let (status, described) = conn.send(describe_url, None).await?;
+        let segments = id_segments(id).map_err(Failure::before_dispatch)?;
+        let describe_url = endpoint(&conn.base, &["bridge", "v1", "catalog"], &segments)
+            .map_err(Failure::before_dispatch)?;
+        let (status, described) = conn
+            .send(describe_url, None)
+            .await
+            .map_err(Failure::before_dispatch)?;
         if !is_success(status) {
-            return Err(rejected(conn, "读取方法描述", status, described));
+            return Err(rejected(conn, "读取方法描述", status, described).before_dispatch());
         }
         let callable = described.get("callable").and_then(Value::as_bool) == Some(true);
         let effect = described
@@ -612,7 +694,8 @@ impl BgiProvider {
             return Err(Failure::business(format!(
                 "方法 {id} 不能按{}契约调用（callable={callable}，effect={effect}）",
                 if write { "写入" } else { "只读" }
-            )));
+            ))
+            .before_dispatch());
         }
 
         // 实例与目录版本以描述返回的为准，插件配置不保存实例。
@@ -636,10 +719,17 @@ impl BgiProvider {
             json!(uuid::Uuid::new_v4().to_string()),
         );
 
-        let url = endpoint(&conn.base, &["bridge", "v1", "invoke"], &[])?;
+        let url = endpoint(&conn.base, &["bridge", "v1", "invoke"], &[])
+            .map_err(Failure::before_dispatch)?;
         let (status, response) = conn.send(url, Some(Value::Object(body))).await?;
         if !is_success(status) {
-            return Err(rejected(conn, "调用", status, response));
+            let not_submitted = submit_rejected_before_dispatch(status, &response);
+            let error = rejected(conn, "调用", status, response);
+            return Err(if not_submitted {
+                error.before_dispatch()
+            } else {
+                error
+            });
         }
         Ok((status, response))
     }
@@ -725,7 +815,11 @@ impl BgiProvider {
             .map(str::to_string);
         match job_id {
             Some(job_id) => self.wait_job(conn, context, &job_id).await.map(Some),
-            // 桥直接给出了同步结果；202 而没有 jobId 只是受理，原样交还。
+            None if status == 202 => Ok(Some(unconfirmed_execution(
+                None,
+                format!("桥已受理 {id}，但回执缺少 jobId，执行终态仍待核对。请勿重复提交。"),
+            ))),
+            // 非受理状态的同步成功结果由调用方按原契约处理。
             None if is_success(status) => Ok(None),
             None => Err(Failure::business(format!(
                 "桥对 {id} 的回执没有 jobId（HTTP {status}）：{}",
@@ -755,11 +849,14 @@ impl BgiProvider {
                     Err(e) => {
                         failures += 1;
                         if failures >= POLL_FAILURE_LIMIT {
-                            return Err(Failure::business(format!(
-                                "任务 {job_id} 已受理，但连续 {failures} 次查询不到状态：{}；\
-                                 不要重复提交，稍后用 job.get 查询终态",
-                                conn.redact(e.message)
-                            )));
+                            return Ok(unconfirmed_execution(
+                                Some(job_id),
+                                format!(
+                                    "任务 {job_id} 已受理，但连续 {failures} 次查询不到状态：{}。\
+                                     请勿重复提交，稍后用 job.get 查询终态。",
+                                    conn.redact(e.message)
+                                ),
+                            ));
                         }
                     }
                 },
@@ -804,10 +901,13 @@ impl BgiProvider {
         {
             return Ok(job);
         }
-        Err(Failure::business(format!(
-            "调用已取消：任务 {job_id} 尚未到终态（最后状态 {last_state}），{cancel_note}；\
-             已开始的宿主命令可能继续运行，终态请用 job.get 查询，不要重复提交"
-        )))
+        Ok(unconfirmed_execution(
+            Some(job_id),
+            format!(
+                "已取消等待。任务 {job_id} 尚未到终态（最后状态 {last_state}），{cancel_note}。\
+                 已开始的宿主命令可能继续运行，请用 job.get 查询终态，勿重复提交。"
+            ),
+        ))
     }
 
     async fn job(&self, conn: &Connection, job_id: &str, cancel: bool) -> Result<Value, Failure> {
@@ -933,7 +1033,8 @@ impl ServerHandler for BgiProvider {
                  connection.connect（只有用户主动要求启动才传 startIfNotRunning，并给出 bettergiPath \
                  或沿用记住的路径）；\
                  只读用 api.read，写入用 api.invoke，它等到桥的 Job 终态才返回；\
-                 Job 的 completed 不等于业务达成，要看 verification。定时运行配置组用 run_script_groups，\
+                 Job 的 completed 不等于业务达成，要看 verification。立即交接配置组用 api.invoke 调当前运行方法并保持 \
+                 waitForCompletion=false；只有明确要求等结果或定时绑定时才用 run_script_groups。\
                  退出原神用 close_game；两者都等到桥的 Job 终态才返回。定时结束要关掉 BetterGI 本身用 \
                  close_tool，它只关当前已连接的官方 BetterGI，并等到进程退出才报成功。",
             )
@@ -960,6 +1061,11 @@ impl ServerHandler for BgiProvider {
         let args = request.arguments.unwrap_or_default();
         match self.dispatch(&_context, &name, &args).await {
             Ok(value) => Ok(CallToolResult::structured(value).into()),
+            Err(e) if e.not_submitted => Ok(CallToolResult::structured_error(json!({
+                "submissionStatus": "notSubmitted",
+                "error": { "message": e.message },
+            }))
+            .into()),
             // 用法错误作为 MCP 协议错误返回。
             Err(e) if e.usage => Err(ErrorData::invalid_params(e.message, None)),
             // 桥侧业务失败保留安全文字，以 isError 结果返回。
