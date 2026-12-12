@@ -44,7 +44,7 @@ public static class CatalogTools
         {
             var path = setting.Path;
             var guide = new AgentGuide(
-                $"{setting.Section} · {path}", setting.Description,
+                $"{setting.Section}（{path}）", setting.Description,
                 ["查询此设置，或准备修改此设置时。"],
                 ["桥已连接；arguments 为空对象。"],
                 ["无写入副作用；敏感值返回遮蔽标记。"],
