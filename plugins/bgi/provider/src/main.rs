@@ -16,8 +16,8 @@ use rmcp::{
     ErrorData, RoleServer, ServerHandler, ServiceExt,
     model::{
         CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-        ListToolsResult, PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerConfig,
-        Tool,
+        ListToolsResult, NotificationMetaObject, PaginatedRequestParams, ProgressNotificationParam,
+        ProtocolVersion, ServerCapabilities, ServerConfig, Tool,
     },
     service::RequestContext,
 };
@@ -767,10 +767,13 @@ impl BgiProvider {
         if let Some(v) = catalog_version {
             body.insert("catalogVersion".to_string(), v);
         }
-        body.insert(
-            "requestId".to_string(),
-            json!(uuid::Uuid::new_v4().to_string()),
-        );
+        let request_id = context
+            .and_then(|ctx| ctx.meta.get(EXECUTION_PROTOCOL))
+            .filter(|meta| meta["reportAcceptance"] == true)
+            .and_then(|meta| meta["callId"].as_str())
+            .and_then(|id| uuid::Uuid::parse_str(id).ok())
+            .unwrap_or_else(uuid::Uuid::new_v4);
+        body.insert("requestId".to_string(), json!(request_id.to_string()));
 
         let url = endpoint(&conn.base, &["bridge", "v1", "invoke"], &[])
             .map_err(Failure::before_dispatch)?;
@@ -869,7 +872,10 @@ impl BgiProvider {
             .filter(|s| !s.is_empty())
             .map(str::to_string);
         match job_id {
-            Some(job_id) => self.wait_job(conn, context, &job_id).await.map(Some),
+            Some(job_id) => self
+                .wait_job(conn, context, &job_id, accepted["instanceId"].as_str())
+                .await
+                .map(Some),
             None if status == 202 => Ok(Some(unconfirmed_execution(
                 None,
                 format!("桥已受理 {id}，但回执缺少 jobId，执行终态仍待核对。请勿重复提交。"),
@@ -888,12 +894,51 @@ impl BgiProvider {
         conn: &Connection,
         context: &RequestContext<RoleServer>,
         job_id: &str,
+        instance: Option<&str>,
+    ) -> Result<Value, Failure> {
+        // 先把受理标识交给调用方保存，再继续等终态。旧客户端仍只收到最终响应。
+        if let Some(meta) = context.meta.get(EXECUTION_PROTOCOL)
+            && meta["reportAcceptance"] == true
+            && let Some(call_id) = meta["callId"].as_str()
+            && let Some(token) = context.meta.get_progress_token()
+        {
+            let mut progress = ProgressNotificationParam::new(token, 1.0);
+            let mut fields = NotificationMetaObject::default();
+            fields.insert(
+                EXECUTION_PROTOCOL.into(),
+                json!({"callId":call_id, "jobId":job_id, "instanceId":instance, "accepted":true}),
+            );
+            progress.meta = Some(fields);
+            let _ = context.peer.notify_progress(progress).await;
+        }
+        let mut receipt = self.poll_job(conn, context, job_id, instance).await?;
+        // 早期桥两种回执都不含实例。新桥要求受理与终态对应，不能拿重连后的结果代替。
+        if receipt["termination"] != "unconfirmed"
+            && (receipt["jobId"] != job_id || receipt["instanceId"].as_str() != instance)
+        {
+            receipt = unconfirmed_execution(
+                Some(job_id),
+                "任务或实例标识与受理记录不一致，请核对原任务。".into(),
+            );
+        }
+        if let Some(id) = instance {
+            receipt["instanceId"] = json!(id);
+        }
+        Ok(receipt)
+    }
+
+    async fn poll_job(
+        &self,
+        conn: &Connection,
+        context: &RequestContext<RoleServer>,
+        job_id: &str,
+        instance: Option<&str>,
     ) -> Result<Value, Failure> {
         let mut interval = POLL_MIN_MS;
         let mut failures = 0u8;
         loop {
             tokio::select! {
-                _ = context.ct.cancelled() => return self.cancel_wait(conn, job_id).await,
+                _ = context.ct.cancelled() => return self.cancel_wait(conn, job_id, instance).await,
                 result = self.job(conn, job_id, false) => match result {
                     Ok(job) => {
                         failures = 0;
@@ -917,7 +962,7 @@ impl BgiProvider {
                 },
             }
             tokio::select! {
-                _ = context.ct.cancelled() => return self.cancel_wait(conn, job_id).await,
+                _ = context.ct.cancelled() => return self.cancel_wait(conn, job_id, instance).await,
                 _ = tokio::time::sleep(Duration::from_millis(interval)) => {}
             }
             interval = (interval * 2).min(POLL_MAX_MS);
@@ -925,8 +970,23 @@ impl BgiProvider {
     }
 
     /// 调用方取消：任务已到终态就原样返回；否则请求桥取消，不把未确认的取消说成已取消。
-    async fn cancel_wait(&self, conn: &Connection, job_id: &str) -> Result<Value, Failure> {
+    async fn cancel_wait(
+        &self,
+        conn: &Connection,
+        job_id: &str,
+        instance: Option<&str>,
+    ) -> Result<Value, Failure> {
         let before = self.job(conn, job_id, false).await;
+        if instance.is_some()
+            && !before
+                .as_ref()
+                .is_ok_and(|job| job["jobId"] == job_id && job["instanceId"].as_str() == instance)
+        {
+            return Ok(unconfirmed_execution(
+                Some(job_id),
+                "未确认原实例与作业身份，未向其他实例发送停止指令。".into(),
+            ));
+        }
         let last_state = before
             .as_ref()
             .ok()
@@ -1021,7 +1081,17 @@ impl BgiProvider {
             return recovery_control::dispatch(self, context, Connection::load().ok(), name, args)
                 .await;
         }
-        let conn = Connection::load().map_err(Failure::business)?;
+        let conn = Connection::load().map_err(|message| {
+            let error = Failure::business(message);
+            if matches!(
+                name,
+                "api.invoke" | "run_script_groups" | "close_game" | "job.cancel"
+            ) {
+                error.before_dispatch()
+            } else {
+                error
+            }
+        })?;
         match name {
             "groups.list" => groups::list(&conn, args).await,
             "api.search" => {
@@ -1069,7 +1139,7 @@ impl BgiProvider {
             "job.get" | "job.cancel" => {
                 let job_id = required(arg_str(args, "jobId")?, "jobId")?;
                 if name == "job.cancel" {
-                    self.cancel_wait(&conn, &job_id).await
+                    self.cancel_wait(&conn, &job_id, None).await
                 } else {
                     self.job(&conn, &job_id, false).await
                 }
@@ -1089,6 +1159,7 @@ impl ServerHandler for BgiProvider {
                 Map::from_iter([
                     ("preparationOnly".to_string(), json!(true)),
                     ("cancelTool".to_string(), json!(CANCEL_CALL)),
+                    ("jobReader".to_string(), json!("job.get")),
                 ]),
             )]
             .into(),

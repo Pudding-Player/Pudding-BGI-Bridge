@@ -40,8 +40,9 @@ public sealed record JobSnapshot(
 {
     public string? VerificationScope { get; init; }
 
-    public object ToWire() => new
+    public object ToWire(string? instanceId = null) => new
     {
+        instanceId,
         jobId = JobId,
         methodId = MethodId,
         state = State,

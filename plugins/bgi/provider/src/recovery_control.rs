@@ -155,9 +155,9 @@ async fn run_helper(
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     hide_console(&mut command);
-    let mut child = command
-        .spawn()
-        .map_err(|e| Failure::business(format!("无法启动 {RECOVERY_EXE}：{e}")))?;
+    let mut child = command.spawn().map_err(|e| {
+        Failure::business(format!("无法启动 {RECOVERY_EXE}：{e}")).before_dispatch()
+    })?;
     // 单独的线程持续读 stdout：输出撑满管道时恢复程序会卡住退不出来。
     let stdout = child.stdout.take();
     let reader = std::thread::spawn(move || {
@@ -310,7 +310,9 @@ fn strings(args: &Map<String, Value>, key: &str) -> Result<Vec<String>, Failure>
 }
 
 async fn helper(arguments: Vec<String>, destructive: bool) -> Result<Value, Failure> {
-    let work = prepare(&data_dir()?)?;
+    let work = data_dir()
+        .and_then(|dir| prepare(&dir))
+        .map_err(Failure::before_dispatch)?;
     run_helper(&work, arguments, destructive).await
 }
 
@@ -481,14 +483,16 @@ async fn restore_online(
     let Some(conn) = conn else {
         return Err(Failure::business(
             "本插件未连接 BetterGI 桥，无法在线恢复；可先连接，或退出 BetterGI 后离线恢复。",
-        ));
+        )
+        .before_dispatch());
     };
     let (_, accepted) = provider
-        .submit(
+        .submit_scoped(
             conn,
             METHOD_COMMIT_SETTINGS,
             true,
             json!({ "planId": plan }),
+            Some(context),
         )
         .await?;
     // 桥同步返回且自报已核验时按它的契约采信；否则必须有任务 ID 才能等终态。
@@ -515,8 +519,11 @@ async fn restore_online(
             conn.redact(body_text(&accepted))
         )));
     };
-    let job = match tokio::time::timeout(ONLINE_WAIT, provider.wait_job(conn, context, &job_id))
-        .await
+    let job = match tokio::time::timeout(
+        ONLINE_WAIT,
+        provider.wait_job(conn, context, &job_id, accepted["instanceId"].as_str()),
+    )
+    .await
     {
         Ok(Ok(job)) => job,
         Ok(Err(e)) => return Err(e),
@@ -534,6 +541,9 @@ async fn restore_online(
             "online": true,
             "recoveryChangeId": job["result"]["changeId"],
             "jobId": job_id,
+            "instanceId": job["instanceId"],
+            "state": state,
+            "verification": job["verification"],
             "job": job,
         })),
         "failed" => Err(Failure::business(format!(

@@ -200,7 +200,7 @@ public sealed class BridgeHost(BridgeConfig config, MethodRegistry registry, Job
             if (!cancel && request.HttpMethod == "GET")
             {
                 var job = jobs.Get(id) ?? throw BridgeException.NotFound($"没有这个 Job：{id}");
-                await WriteJsonAsync(context, 200, job.ToWire()).ConfigureAwait(false);
+                await WriteJsonAsync(context, 200, job.ToWire(_instanceId)).ConfigureAwait(false);
                 return;
             }
         }
@@ -425,7 +425,7 @@ public sealed class BridgeHost(BridgeConfig config, MethodRegistry registry, Job
                 finally { _jobCancellation.TryRemove(job.JobId, out _); cancellation.Dispose(); }
             });
         }
-        await WriteJsonAsync(context, 202, new { requestId = key, jobId = job.JobId, state = job.State, replayed = !created }).ConfigureAwait(false);
+        await WriteJsonAsync(context, 202, new { instanceId = _instanceId, requestId = key, jobId = job.JobId, state = job.State, replayed = !created }).ConfigureAwait(false);
     }
 
     private object Cancel(string id)

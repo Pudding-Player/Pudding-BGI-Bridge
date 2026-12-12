@@ -209,6 +209,21 @@ const CLOSE_WAIT: Duration = Duration::from_secs(15);
 /// 实例与 PID 没变，才只给这个 PID 的窗口发 WM_CLOSE，并等到持有的进程句柄退出才报成功。
 /// 任何一步无法确认都返回失败，不结束进程，也不碰别的进程。
 pub(crate) async fn close_tool(args: &Map<String, Value>) -> Result<Value, Failure> {
+    let (closer, instance_id, pid) = prepare_close(args)
+        .await
+        .map_err(Failure::before_dispatch)?;
+    tokio::task::spawn_blocking(move || closer.close())
+        .await
+        .map_err(|e| Failure::business(format!("关闭 BetterGI 失败：{e}")))??;
+    Ok(json!({
+        "closed": true,
+        "instanceId": instance_id,
+        "processId": pid,
+        "verification": { "status": "succeeded", "scope": "processExit" },
+    }))
+}
+
+async fn prepare_close(args: &Map<String, Value>) -> Result<(HostProcess, String, u32), Failure> {
     if !args.is_empty() {
         return Err(Failure::usage(
             "close_tool 不接受参数；它只关闭当前已连接的 BetterGI",
@@ -239,15 +254,7 @@ pub(crate) async fn close_tool(args: &Map<String, Value>) -> Result<Value, Failu
         ));
     }
 
-    tokio::task::spawn_blocking(move || closer.close())
-        .await
-        .map_err(|e| Failure::business(format!("关闭 BetterGI 失败：{e}")))??;
-    Ok(json!({
-        "closed": true,
-        "instanceId": instance_id,
-        "processId": pid,
-        "verification": { "status": "succeeded", "scope": "processExit" },
-    }))
+    Ok((closer, instance_id, pid))
 }
 
 /// /info 自报的实例与进程；缺失或无效时不猜。
