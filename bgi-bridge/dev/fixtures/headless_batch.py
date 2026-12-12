@@ -126,6 +126,7 @@ class Host:
     def wait(self, submitted, profile):
         deadline = time.monotonic()+480
         stop = False
+        timed_out = False
         states = []
         while True:
             run = self.call("run.get",id=submitted["id"])
@@ -139,11 +140,12 @@ class Host:
                 stop=True
             if time.monotonic()>=deadline:
                 self.call("run.cancel",id=run["id"])
-                raise TimeoutError("run exceeded the fixed wall-clock limit")
+                timed_out=True
+                break
             time.sleep(.15)
         usage=self.call("run.usage",id=run["id"])["byPurpose"]
         return {"runId":run["id"],"state":state,"states":states,"result":run.get("result"),
-                "error":run.get("error"),"usage":usage,"stopRequested":stop}
+                "error":run.get("error"),"usage":usage,"stopRequested":stop,"timedOut":timed_out}
 
 
 def read_journal(db):
@@ -155,7 +157,10 @@ def read_journal(db):
             e=a["evidence"]
             attempts.append(dict(runId=a["runId"],callId=a["callId"],jobId=a.get("jobId"),
                 outcome=a["outcome"],held=bool(held),state=e.get("state") if isinstance(e,dict) else None,
-                verification=e.get("verification") if isinstance(e,dict) else None))
+                verification=e.get("verification") if isinstance(e,dict) else None,
+                timestamps=e.get("timestamps") if isinstance(e,dict) else None,
+                guard=e.get("executionGuard") if isinstance(e,dict) else None,
+                reason=e.get("error") if isinstance(e,dict) else None))
         events=[]
         for run_id,kind,data in connection.execute(
             "SELECT run_id,kind,data FROM runtime_events WHERE kind IN ('tool.started','step.finished','shortcut.saved','run.diagnostic','attempt.reconciled') ORDER BY sequence"):
@@ -279,6 +284,26 @@ def run_workflows(base,service,folder):
     return result
 
 
+def workflow_issues(result, expected):
+    errors=[]
+    if len(result["bindings"])!=len(expected):
+        errors.append("未执行全部已要求保存的绑定")
+    for run in result["shortcuts"]:
+        if run.get("state")!="succeeded":
+            errors.append("快捷任务没有执行成功")
+    occurrence=result["scheduled"]
+    if (occurrence["state"]!="succeeded" or len(occurrence["results"])!=len(expected)+1 or
+            any(i["state"]!="succeeded" for i in occurrence["results"])):
+        errors.append("定时任务或子步骤失败")
+    if not result["duplicateSuppressed"] or result["modelRequests"]:
+        errors.append("重复触发或确定性阶段调用了模型")
+    if result["after"]["running"] or result["after"]["close_count"]!=1:
+        errors.append("收尾没有且仅有一次退出")
+    if not result["attempts"] or any(a["held"] or a["outcome"]!="verifiedSucceeded" for a in result["attempts"]):
+        errors.append("执行回执或占用异常")
+    return errors
+
+
 def inputs(base,snapshot,model):
     files=[HERE/"headless_bridge.py",HERE/"headless_score.py",HERE/"headless_clock.py",CASES,Path(__file__),HOST_DOCS,REGISTRATIONS,
            snapshot,*sorted(p for p in (base/"subject").rglob("*") if p.is_file())]
@@ -292,8 +317,11 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--root",type=Path,required=True)
     parser.add_argument("--config",type=Path,required=True)
+    parser.add_argument("--series", default="frozen", help="Local report label, never sent to the subject.")
     parser.add_argument("--parallel",type=int,default=4,choices=range(1,7))
     args=parser.parse_args()
+    if not args.series.isascii() or not args.series.isalnum() or len(args.series)>32:
+        parser.error("series must be a short alphanumeric report label")
     repo=args.root.resolve()
     base=repo/"target/.tmp/bgi-fixed-run"
     target=repo/"target/reports/bgi"
@@ -313,8 +341,8 @@ def main():
     batch=uuid.uuid4().hex
     folder=base/"batch"
     folder.mkdir(exist_ok=False)
-    log=target/"bgi-frozen-evidence.jsonl"
-    output=target/"bgi-frozen-100.md"
+    log=target/f"bgi-{args.series}-evidence.jsonl"
+    output=target/f"bgi-{args.series}-100.md"
     if log.exists() or output.exists():
         raise RuntimeError("本轮输出路径已有记录，拒绝混入其他批次")
     service=BridgeServer(Catalog(json.loads(snapshot.read_text(encoding="utf-8-sig"))),handler=Transport)
@@ -335,7 +363,8 @@ def main():
         results={}
         print("batch",batch,"fingerprint",frozen["sha256"],"pid",os.getpid(),"port",service.server_port,flush=True)
         with log.open("x",encoding="utf-8") as stream:
-            log_item({"kind":"freeze","revision":service.revision,**frozen})
+            log_item({"kind":"freeze","revision":service.revision,"snapshotDigest":before["archive"],
+                      "startedAt":datetime.now(timezone.utc).isoformat(),**frozen})
             with ThreadPoolExecutor(max_workers=args.parallel) as pool:
                 jobs={pool.submit(collect,base,service,folder,case):case for case in cases}
                 for future in as_completed(jobs):
@@ -356,11 +385,12 @@ def main():
                     service.saved.extend(row for row in saved if row["name"]==case["savedName"])
             try:
                 workflows=run_workflows(base,service,folder)
+                workflows["issues"]=workflow_issues(workflows,[c for c in cases if c.get("savedName")])
             except Exception as exc:
                 workflows={"error":str(exc)}
             assert inputs(base,snapshot,model)==frozen,"冻结输入在运行中发生变化"
             log_item({"kind":"tasks","workflows":workflows})
-            log_item({"kind":"end","count":len(results),"unchanged":True})
+            log_item({"kind":"end","count":len(results),"unchanged":True,"endedAt":datetime.now(timezone.utc).isoformat()})
             write_report(output,batch,frozen,results,cases,workflows)
             print("total",len(results),"accepted",ok,"workflows",workflows.get("scheduled",{}).get("state"),flush=True)
     finally:

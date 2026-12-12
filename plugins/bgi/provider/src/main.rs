@@ -5,6 +5,7 @@
 //! 连接管理在 connection_control，沿用原生桥的 bridge.config.json。
 
 mod connection_control;
+mod execution_guard;
 mod groups;
 mod recovery_control;
 
@@ -335,7 +336,35 @@ fn submit_rejected_before_dispatch(status: u16, body: &Value) -> bool {
 
 #[cfg(test)]
 mod submission_tests {
-    use super::{json, submit_rejected_before_dispatch, unconfirmed_execution};
+    use super::{
+        cancellation_receipt, json, submit_rejected_before_dispatch, unconfirmed_execution,
+    };
+
+    #[test]
+    fn cancellation_reports_the_control_result_and_preserves_the_target_job() {
+        let target = json!({"jobId":"task","state":"cancelled","verification":{"status":"failed"}});
+        let receipt = cancellation_receipt("task", target.clone());
+        assert_eq!(receipt["state"], "completed");
+        assert_eq!(receipt["verification"]["status"], "succeeded");
+        assert_eq!(receipt["targetJob"], target);
+        assert!(receipt.get("jobId").is_none());
+        for state in ["completed", "failed", "interrupted"] {
+            let target = json!({"jobId":"task","state":state});
+            assert_eq!(
+                cancellation_receipt("task", target)["verification"]["status"],
+                "failed"
+            );
+        }
+        for target in [
+            json!({"jobId":"other","state":"cancelled"}),
+            json!({"jobId":"task","state":"cancelling","cancellationRequested":true}),
+            unconfirmed_execution(Some("task"), "待核对".into()),
+        ] {
+            let receipt = cancellation_receipt("task", target);
+            assert_eq!(receipt["verification"]["status"], "unknown");
+            assert_eq!(receipt["termination"], "unconfirmed");
+        }
+    }
 
     #[test]
     fn only_definite_rejections_clear_submission_state() {
@@ -388,6 +417,30 @@ fn unconfirmed_execution(job_id: Option<&str>, reason: String) -> Value {
     });
     if let Some(id) = job_id {
         receipt["jobId"] = json!(id);
+    }
+    receipt
+}
+
+/// 独立的取消命令核验的是目标是否已取消。等待中按停仍交回原任务本身。
+fn cancellation_receipt(job_id: &str, target: Value) -> Value {
+    let (state, status, reason) = match job_state(&target) {
+        _ if target["jobId"] != job_id || target["termination"] == "unconfirmed" => (
+            "unknown",
+            "unknown",
+            "未能确认目标作业的取消结果，请查询原作业。",
+        ),
+        Some("cancelled") => ("completed", "succeeded", "目标作业已确认取消。"),
+        Some("completed" | "failed" | "interrupted") => {
+            ("failed", "failed", "目标作业已结束，未核验到取消状态。")
+        }
+        _ => ("unknown", "unknown", "目标作业尚未确认取消，请查询原作业。"),
+    };
+    let mut receipt = json!({
+        "state": state, "targetJobId": job_id, "targetJob": target,
+        "verification": {"status": status, "scope": "jobCancellation", "reason": reason}
+    });
+    if status == "unknown" {
+        receipt["termination"] = json!("unconfirmed");
     }
     receipt
 }
@@ -477,7 +530,7 @@ fn tools() -> Result<Vec<Tool>, ErrorData> {
         tool(
             "api.read",
             "只读调用",
-            "按当前目录中的标识读取运行状态、设置、日志或资源。仅接受只读方法，返回当前实例实际观测。",
+            "读取运行状态、设置、日志或资源。effect=readOnly 的方法都用此入口，包括设置变更和恢复的预览（bgi.preview_settings、bgi.preview_setting_restore）。",
             json!({
                 "type": "object",
                 "properties": {
@@ -490,12 +543,12 @@ fn tools() -> Result<Vec<Tool>, ErrorData> {
         tool(
             "api.invoke",
             "写入调用",
-            "调用 configurationWrite、gameWrite 或 hostCommand 契约的方法。只提交一次，等到桥的 Job \
-             终态后原样返回该 Job，不用再用 job.get 查询。state 为 completed 只表示调用正常结束，\
+            "只调用 configurationWrite、gameWrite 或 hostCommand 方法。预览等只读方法用 api.read。\
+             只提交一次，等待并返回桥的 Job 终态，不用再用 job.get 查询。state 为 completed 只表示调用正常结束，\
              业务是否达成看 Job 里的 verification；启动原生子任务的核验只代表已交接，不代表该任务跑完。\
              用户只要求启动或交接配置组时，用此工具调用 bgi.run_script_group 或 bgi.run_script_groups，\
              按描述组织参数并保持 waitForCompletion=false。\
-             等待失败或被取消时返回里带 jobId，不要重复提交，用 job.get 查询终态。",
+             等待失败或被取消时用返回的 jobId 查询终态。同一计划禁止改用其他入口、等待方式或收尾选项重跑。确认游戏已关闭后不要重新启动。",
             json!({
                 "type": "object",
                 "properties": {
@@ -518,7 +571,7 @@ fn tools() -> Result<Vec<Tool>, ErrorData> {
         tool(
             "job.cancel",
             "取消任务",
-            "请求桥取消尚未完成的任务，返回桥的处理结果。",
+            "按 jobId 取消指定作业。verification 描述取消是否成功，targetJob 是目标作业原始回执。",
             json!({
                 "type": "object",
                 "properties": { "jobId": { "type": "string", "description": "受理回执中的任务 ID" } },
@@ -670,7 +723,7 @@ impl BgiProvider {
         Ok(envelope(status, response))
     }
 
-    /// 写入调用：提交一次，回执带 jobId 时等到桥的 Job 终态并原样返回该 Job。
+    /// 写入调用：提交一次，回执带 jobId 时等到桥的 Job 终态并附上本次执行标记。
     /// 返回的是桥的 Job，不重新提交，也不把受理或其中的核验说成任务完成。
     async fn invoke_write(
         &self,
@@ -744,6 +797,12 @@ impl BgiProvider {
             }
         }
         if !callable || !allowed {
+            if write && callable && effect == "readOnly" {
+                return Err(Failure::business(format!(
+                    "方法 {id} 是只读方法，未派发。请用 api.read 和相同参数读取。"
+                ))
+                .before_dispatch());
+            }
             return Err(Failure::business(format!(
                 "方法 {id} 不能按{}契约调用（callable={callable}，effect={effect}）",
                 if write { "写入" } else { "只读" }
@@ -751,6 +810,22 @@ impl BgiProvider {
             .before_dispatch());
         }
 
+        let canonical = described["methodId"].as_str().unwrap_or(id);
+        if !canonical.eq_ignore_ascii_case(id) {
+            return Err(
+                Failure::business("当前方法描述与请求标识不一致，未派发。").before_dispatch()
+            );
+        }
+        let guard = if write {
+            Some(execution_guard::prepare(
+                canonical,
+                &arguments,
+                !can_prepare(&described),
+                context.and_then(|ctx| ctx.meta.get(EXECUTION_PROTOCOL)),
+            )?)
+        } else {
+            None
+        };
         // 实例与目录版本以描述返回的为准，插件配置不保存实例。
         let instance_id = described
             .get("instanceId")
@@ -777,7 +852,7 @@ impl BgiProvider {
 
         let url = endpoint(&conn.base, &["bridge", "v1", "invoke"], &[])
             .map_err(Failure::before_dispatch)?;
-        let (status, response) = conn.send(url, Some(Value::Object(body))).await?;
+        let (status, mut response) = conn.send(url, Some(Value::Object(body))).await?;
         if !is_success(status) {
             let not_submitted = submit_rejected_before_dispatch(status, &response);
             let error = rejected(conn, "调用", status, response);
@@ -786,6 +861,12 @@ impl BgiProvider {
             } else {
                 error
             });
+        }
+        if let Some(guard) = guard {
+            if !response.is_object() {
+                response = json!({"body": response});
+            }
+            response["executionGuard"] = guard;
         }
         Ok((status, response))
     }
@@ -856,7 +937,7 @@ impl BgiProvider {
         }
     }
 
-    /// 只提交一次，回执带 jobId 就等到桥的 Job 终态并原样返回该 Job；
+    /// 回执带 jobId 就等到桥的 Job 终态，沿用受理时生成的执行标记；
     /// 不带 jobId 时返回 None，由调用方决定如何处理回执。
     async fn settle(
         &self,
@@ -871,7 +952,7 @@ impl BgiProvider {
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
-        match job_id {
+        let mut job = match job_id {
             Some(job_id) => self
                 .wait_job(conn, context, &job_id, accepted["instanceId"].as_str())
                 .await
@@ -886,7 +967,11 @@ impl BgiProvider {
                 "桥对 {id} 的回执没有 jobId（HTTP {status}）：{}",
                 conn.redact(body_text(accepted))
             ))),
+        }?;
+        if let Some(receipt) = &mut job {
+            execution_guard::attach(receipt, id, &accepted["executionGuard"]);
         }
+        Ok(job)
     }
 
     async fn wait_job(
@@ -1058,6 +1143,34 @@ impl BgiProvider {
         Ok(envelope(status, body))
     }
 
+    /// 连接控制、关闭工具、离线恢复和直接取消不走 /invoke，使用同一套回执守护。
+    async fn guarded_dispatch(
+        &self,
+        context: &RequestContext<RoleServer>,
+        name: &str,
+        args: &Map<String, Value>,
+    ) -> Result<Value, Failure> {
+        let local = match name {
+            "connection.connect" | "connection.disconnect" | "close_tool" | "job.cancel" => true,
+            "recovery.restore" => !args.contains_key("planId"),
+            _ => false,
+        };
+        if !local {
+            return self.dispatch(context, name, args).await;
+        }
+        let guard = execution_guard::prepare(
+            name,
+            &Value::Object(args.clone()),
+            false,
+            context.meta.get(EXECUTION_PROTOCOL),
+        )?;
+        let mut result = self.dispatch(context, name, args).await?;
+        if let Some(object) = result.as_object_mut() {
+            object.insert("executionGuard".to_string(), guard);
+        }
+        Ok(result)
+    }
+
     async fn dispatch(
         &self,
         context: &RequestContext<RoleServer>,
@@ -1139,7 +1252,8 @@ impl BgiProvider {
             "job.get" | "job.cancel" => {
                 let job_id = required(arg_str(args, "jobId")?, "jobId")?;
                 if name == "job.cancel" {
-                    self.cancel_wait(&conn, &job_id, None).await
+                    let target = self.cancel_wait(&conn, &job_id, None).await?;
+                    Ok(cancellation_receipt(&job_id, target))
                 } else {
                     self.job(&conn, &job_id, false).await
                 }
@@ -1158,6 +1272,7 @@ impl ServerHandler for BgiProvider {
                 EXECUTION_PROTOCOL.to_string(),
                 Map::from_iter([
                     ("preparationOnly".to_string(), json!(true)),
+                    ("previous".to_string(), json!(true)),
                     ("cancelTool".to_string(), json!(CANCEL_CALL)),
                     ("jobReader".to_string(), json!("job.get")),
                 ]),
@@ -1220,7 +1335,7 @@ impl ServerHandler for BgiProvider {
             }
             active.insert(key, _context.ct.clone());
         }
-        let response = self.dispatch(&_context, &name, &args).await;
+        let response = self.guarded_dispatch(&_context, &name, &args).await;
         if let Some(key) = key {
             self.active.lock().unwrap().remove(&key);
         }

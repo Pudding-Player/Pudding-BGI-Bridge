@@ -505,6 +505,7 @@ async fn restore_online(
             "restored": true,
             "online": true,
             "recoveryChangeId": accepted["changeId"],
+            "executionGuard": accepted["executionGuard"],
             "result": accepted,
         }));
     }
@@ -540,6 +541,7 @@ async fn restore_online(
             "restored": true,
             "online": true,
             "recoveryChangeId": job["result"]["changeId"],
+            "executionGuard": accepted["executionGuard"],
             "jobId": job_id,
             "instanceId": job["instanceId"],
             "state": state,

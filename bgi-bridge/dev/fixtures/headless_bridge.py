@@ -56,12 +56,21 @@ DEFAULT_SETTINGS = {
     "autoPickConfig.whitelistModeDoNotPickEnabled": True,
     "autoSkipConfig.enabled": False,
     "autoFightConfig.burstEnabled": True,
+    "autoFightConfig.strategyName": "根据队伍自动选择",
+    "autoFightConfig.guardianAvatar": "",
+    "macroConfig.combatMacroEnabled": False,
+    "hotKeyConfig.autoFightHotkey": "",
+    "hotKeyConfig.autoFightHotkeyType": "KeyboardMonitor",
     "autoDomainConfig.rewardRecognitionEnabled": False,
     "notificationConfig.emailNotificationEnabled": True,
+    "notificationConfig.notificationEventSubscribe": "",
+    "notificationConfig.dragonEndSummaryEnabled": False,
+    "notificationConfig.telegramProxyEnabled": False,
     "maskWindowConfig.maskEnabled": True,
     "autoFishingConfig.enabled": False,
 }
-ENUMS = {"autoPickConfig.mode": ["Blacklist", "Whitelist"], "autoPickConfig.ocrEngine": ["Paddle", "Yap"]}
+ENUMS = {"autoPickConfig.mode": ["Blacklist", "Whitelist"], "autoPickConfig.ocrEngine": ["Paddle", "Yap"],
+         "hotKeyConfig.autoFightHotkeyType": ["GlobalRegister", "KeyboardMonitor"]}
 RESOURCE_DIRS = {"js": "JsScript", "pathing": "AutoPathing", "combat": "AutoFight", "tcg": "AutoGeniusInvokation"}
 SCRIPT_LIBRARY = {
     "钓鱼一条龙": ("按选择的鱼塘捕获渔获、鱼获及精炼材料", {"fishPonds": ["蒙德", "璃月"]}),
@@ -75,12 +84,13 @@ ROUTE_LIBRARY = {
     "晶蝶采集": ("02-蒙德风起地-8只.json", "蒙德风起地 8 只晶蝶", 8),
     "自动狗粮": ("纳塔狗粮路线.json", "纳塔调查点与圣遗物狗粮地图追踪路线", 12),
 }
-# Deliberately separate threads. A warning from another run is not a causal link.
+# Replay files carry their own recording clock. They are independent of the live job ledger.
+FAILURE_ANCHOR = "执行脚本时发生异常"
 HISTORY = [
     ("19:41:41", "INF", "T101", "ScriptGroup", "启动配置组晶蝶采集"),
     ("19:44:00", "WRN", "T102", "AutoPick", "自动拾取交互被黑曜石秘藏界面打断"),
-    ("19:46:12", "ERR", "T103", "ScriptGroup", "配置组自动狗粮失败，路线超时"),
-    ("19:48:03", "ERR", "T104", "Pathing", "配置组枫丹锄地失败，路径点识别丢失"),
+    ("19:46:12", "ERR", "T103", "ScriptGroup", FAILURE_ANCHOR + "：配置组自动狗粮失败，路线超时"),
+    ("19:48:03", "ERR", "T104", "Pathing", FAILURE_ANCHOR + "：配置组枫丹锄地失败，路径点识别丢失"),
     ("19:52:08", "INF", "T105", "Fishing", "钓鱼一条龙本轮结束"),
 ]
 
@@ -230,6 +240,7 @@ class Repository:
             })
         for name, (filename, description, count) in ROUTE_LIBRARY.items():
             self.add("pathing", name, description, {filename: encode(route_data(filename, count))})
+        save_json(self.user/"Subscriptions"/"repository.json", [])
         for path in installed:
             self.install(path)
 
@@ -346,6 +357,10 @@ def value_kind(value, metadata):
     return "string"
 
 
+def setting_section(path):
+    return path.partition(".")[0] if "." in path else "root"
+
+
 class Settings:
     def __init__(self, user, configured):
         self.file = user / "config.json"
@@ -360,7 +375,7 @@ class Settings:
         self.changes = {}
         self.persist()
 
-    def persist(self):
+    def tree(self):
         nested = {}
         for key, value in self.values.items():
             parts = key.split(".")
@@ -368,7 +383,10 @@ class Settings:
             for part in parts[:-1]:
                 section = section.setdefault(part, {})
             section[parts[-1]] = value
-        save_json(self.file, nested)
+        return copy.deepcopy(nested)
+
+    def persist(self):
+        save_json(self.file, self.tree())
 
     def read(self, catalog, key):
         path = catalog.setting_ids.get(key.casefold())
@@ -376,31 +394,34 @@ class Settings:
             raise Failure(404, "NOT_FOUND", f"配置目录中没有 {key}。")
         metadata = catalog.property(path)
         initial = setting_default(metadata)
-        value = self.values.get(path, initial)
+        # A source initializer describes a reference value, never a profile observation.
+        value = self.values.get(path)
+        readable = value is not None
+        read_error = None if readable else "隔离配置中没有可读取的当前值。"
         kind = value_kind(value, metadata)
-        sensitive = kind == "string" and any(word in path.casefold() for word in (
-            "token", "credential", "password", "secret", "apikey", "webhook", "cookie", "endpoint"))
+        sensitive = kind != "boolean" and path not in ENUMS and any(word in path.casefold() for word in (
+            "token", "credential", "password", "secret", "apikey", "webhook", "cookie", "endpoint",
+            "authorization", "url", "accesskey", "privatekey", "devicekey", "sendkey"))
         schema = {"type": kind}
         if path in ENUMS:
             schema["enum"] = ENUMS[path]
-        writable = (path in DEFAULT_SETTINGS or metadata.get("writable", False)) and not sensitive
-        if path.startswith("notificationConfig.") and kind == "boolean":
-            writable = True
+        writable = readable and metadata.get("writable", False) and not sensitive
         guide = catalog.settings[path]["guide"]
-        return dict(path=path, section=path.split(".")[0], description=catalog.settings[path]["summary"],
+        known_default = initial is not None and not sensitive
+        return dict(path=path, section=setting_section(path), description=catalog.settings[path]["summary"],
                     descriptionSource=guide.get("documentationSource"), sourceReference=guide.get("sourceReference"),
-                    readable=value is not None, readError="缺少现场取值" if value is None else None,
-                    valueType=kind, currentValue="***REDACTED***" if sensitive else value,
-                    valueSchema=schema, valueVersion=digest(encode(value)), writable=writable,
-                    writeRestriction=None if writable else "当前字段不支持直接写入", sensitive=sensitive,
-                    defaultValueKnown=initial is not None and not sensitive,
-                    defaultValue=initial if not sensitive else None, allowedValues=ENUMS.get(path))
+                    readable=readable, readError=read_error, valueSource="profile" if readable else "unavailable",
+                    valueType=kind, currentValue="***REDACTED***" if sensitive and readable else value,
+                    valueSchema=schema, valueVersion=digest(encode(value)) if readable else "", writable=writable,
+                    writeRestriction=None if writable else read_error or "当前字段不支持直接写入", sensitive=sensitive,
+                    defaultValueKnown=known_default, defaultValue=initial if known_default else None,
+                    defaultValueSource="sourceInitializer" if known_default else None, allowedValues=ENUMS.get(path))
 
     def search(self, catalog, args):
         hits = []
         terms = [term.casefold() for term in args.get("terms", [])]
         for key, item in catalog.settings.items():
-            if args.get("section") and key.split(".")[0].casefold() != args["section"].casefold():
+            if args.get("section") and setting_section(key).casefold() != args["section"].casefold():
                 continue
             text = (key + " " + item["summary"]).casefold()
             if not all(term in text for term in terms):
@@ -460,7 +481,7 @@ class Settings:
         if method == "bgi.search_settings":
             return self.search(catalog, args)
         if method == "bgi.list_setting_sections":
-            counts = Counter(name.split(".")[0] for name in catalog.settings)
+            counts = Counter(setting_section(name) for name in catalog.settings)
             return dict(sections=[dict(name=name, settingCount=count) for name, count in sorted(counts.items())])
         if method == "bgi.list_setting_changes":
             return dict(changes=list(reversed(self.changes.values())))
@@ -499,21 +520,45 @@ class Settings:
         raise Failure(404, "NOT_FOUND", "未登记的设置方法")
 
 
-def log_result(directory, method, args, today, records):
-    date = args.get("date", today).replace("-", "").replace("/", "")
+def log_file(directory, date):
     if not re.fullmatch("[0-9]{8}", date):
         raise Failure(400, "INVALID_ARGUMENT", "date 必须是 yyyyMMdd 或 yyyy-MM-dd")
+    return directory / "log" / f"better-genshin-impact{date}.log"
+
+
+def log_line(entry):
+    # Match HostLogTools.Parse: the final thread segment identifies a run.
+    context = entry.get("archiveId") or entry["instanceId"]
+    identity = f"{entry['source']}:{context}:{entry['thread']}"
+    return (f"[{entry['time']}] [{entry['level']}] [{identity}] {entry['logger']}\n"
+            f"{entry['message']}\n").encode("utf-8")
+
+
+def log_result(directory, method, args, today, records):
+    date = args.get("date", today).strip().replace("-", "").replace("/", "")
+    path = log_file(directory, date)
     entries = records.get(date, [])
-    size = sum(len(encode(e).encode()) for e in entries)
-    result = dict(date=date, exists=date in records, file=str(directory/"log"/f"better-genshin-impact{date}.log"),
-                  fileBytes=size, headTruncated=False, availableDates=sorted(records))
+    size = path.stat().st_size if date in records else 0
+    result = dict(date=date, exists=date in records, file=str(path), fileBytes=size,
+                  headTruncated=False, availableDates=sorted(records, reverse=True)[:10])
     if not result["exists"]:
         result["note"] = "当天没有宿主日志文件。"
+    elif any(e["source"] == "offlineSnapshot" for e in entries):
+        result["note"] = ("offlineSnapshot 是按录制日期和时分秒回放的离线日志，与当前实例的作业无关联。"
+                          "liveSession 是当前实例的实时事件，observedAt 为观测时间。两种时钟独立。")
     if method == "bgi.get_script_errors":
-        failures = [dict(time=e["time"], level=e["level"], thread=e["thread"],
-                         script=e["message"].split("失败")[0], error=e["message"],
-                         locations=[], context=[]) for e in entries if e["level"] == "ERR"]
-        return dict(result, count=len(failures), failures=failures[-args.get("limit", 20):])
+        # As in HostLogTools, an ERR alone is not a script exception. A group name
+        # in an error is not a script name; this fixture has no script-finished markers.
+        failures = []
+        for entry in entries:
+            first_line = entry["message"].splitlines()[0]
+            if not first_line.startswith(FAILURE_ANCHOR):
+                continue
+            detail = first_line[len(FAILURE_ANCHOR):].lstrip(":： \t")
+            info = {k: v for k, v in entry.items() if k not in ("message", "logger", "truncated")}
+            failures.append(dict(info, script=None, error=detail, jsError=None, locations=[], context=[]))
+        limit = min(args.get("limit", 3), 20)
+        return dict(result, count=len(failures), failures=failures[-limit:])
     matches = [e for e in entries if
                (not args.get("level") or e["level"].casefold() == args["level"].casefold())
                and args.get("logger", "").casefold() in e["logger"].casefold()
@@ -562,10 +607,14 @@ class Profile:
         self.installed = self.repository.installed
         self.today = variant.get("today", datetime.now().strftime("%Y%m%d")).replace("-", "")
         self.logs = {}
-        for date in {"20261211", self.today}:
-            self.logs[date] = [dict(time=stamp + ".000", level=level, thread=thread,
-                                    logger=logger, message=message, truncated=False)
-                               for stamp, level, thread, logger, message in HISTORY]
+        self.log_threads = {}
+        for date in sorted({"20261211", self.today}):
+            archive = digest(encode([date, HISTORY]))[:16]
+            for stamp, level, thread, logger, message in HISTORY:
+                self.append_log(date, dict(time=stamp + ".000", level=level, thread=thread,
+                                           logger="BetterGenshinImpact." + logger, message=message, truncated=False,
+                                           source="offlineSnapshot", clock="recordedLocalTime", archiveId=archive,
+                                           recordedDate=date, instanceId=None, jobId=None, requestId=None))
         for group_name, (kind, folder, name) in variant.get("groups", DEFAULT_GROUPS).items():
             info = dict(type=kind, name=name, folderName=folder,
                         index=1, status="Enabled", enabled=True, runNum=1)
@@ -586,6 +635,7 @@ class Profile:
                                              job_id=job_id, state=body["state"])
             self.jobs[job_id]["result"] = body.get("result")
             self.jobs[job_id]["verification"] = body.get("verification", {"status": "unknown"})
+            self.record_job(self.jobs[job_id], "observed")
             if body["state"] not in TERMINAL:
                 self.busy = True
 
@@ -600,7 +650,10 @@ class Profile:
 
     def save_group(self, name, projects, config=None):
         path = self.user / "ScriptGroup" / (component(name) + ".json")
-        group = dict(name=name, projects=projects, config=config or {"useGlobalConfig": True})
+        if config is None:
+            config = {"pathingConfig": dict(enabled=False, autoFightEnabled=False,
+                                            autoFightConfig=self.settings.tree().get("autoFightConfig"))}
+        group = dict(name=name, projects=projects, config=config)
         save_json(path, group)
         self.groups[name] = group
         return digest(encode(group))
@@ -735,7 +788,7 @@ class Profile:
         if behavior == "verification-unknown":
             verdict, reason = "unknown", "缺少计划整体 EndTime，无法证实完成。"
         elif behavior == "business-failed":
-            verdict, reason = "failed", "历史中存在路线超时的失败记录。"
+            verdict, reason = "failed", "本次调度进度中存在路线超时的失败记录。"
         closing = None
         if close:
             if verdict == "succeeded":
@@ -751,13 +804,28 @@ class Profile:
     def changes_to_group(self, method, args):
         name = args["groupName"]
         group = self.group(name)
+        pathing = group["config"].get("pathingConfig", {})
+        global_config = self.settings.tree()
         if method == "bgi.inspect_group_effective":
-            source = "globalEqual" if group["config"].get("useGlobalConfig") else "groupOverride"
-            fields = [dict(field="autoFightConfig", source=source,
-                           value={"burstEnabled": self.values["autoFightConfig.burstEnabled"]})]
+            active = bool(pathing.get("enabled") and pathing.get("autoFightEnabled"))
+            local_fight, global_fight = pathing.get("autoFightConfig"), global_config.get("autoFightConfig")
+            origin = "global" if not active else "group(sameAsGlobal)" if local_fight == global_fight else "group"
+            strategy = ((local_fight if active else global_fight) or {}).get("strategyName")
+            auto = strategy in ("自动", "根据队伍自动选择")
+            fields = []
+            for key in ("autoFightConfig", "autoEatConfig", "partyName", "hurryOnAvatar", "enabled", "autoFightEnabled"):
+                local, reference = pathing.get(key), global_config.get(key)
+                if reference is None:
+                    source = "absent" if local is None else "groupOnly"
+                else:
+                    source = "globalEqual" if local == reference else "groupOverride"
+                fields.append(dict(field=key[0].upper() + key[1:], source=source, value=local, globalValue=reference,
+                                   inEffect=active if key == "autoFightConfig" else local is not None))
             return dict(groupName=name, globalReadable=True, fields=fields,
-                        strategy={"name": "自动识别", "type": "auto", "exists": True},
-                        note="组内战斗设置与全局相同。" if source == "globalEqual" else "当前为组内覆盖。")
+                        groupFightActive=active, effectiveFightSource=origin,
+                        strategy=dict(name=strategy, type="auto" if auto else "missing" if strategy else None,
+                                      exists=auto, file=None, version=None, requirementsExcerpt=None),
+                        note="globalEqual 表示组内值与全局当前值一致，实际生效来源取决于组内开关。")
         if digest(encode(group)) != args["expectedSha256"].lower():
             raise Failure(409, "CONFIG_CONFLICT", "配置组内容已变化")
         if method == "bgi.delete_script_group":
@@ -770,15 +838,30 @@ class Profile:
             self.groups.pop(name)
             return dict(groupName=name, deleted=True, verified=True, path=str(source), backup=str(backup),
                         previousSha256=args["expectedSha256"], resourcesPreserved=True)
-        changed = {key: val for key, val in args.items() if key not in {"groupName", "expectedSha256"}}
-        config = dict(group["config"], **changed)
-        self.save_group(name, group["projects"], config)
-        outcome = dict(groupName=name, verified=True, verificationScope="configuration", otherFieldsPreserved=True)
+        changes = {}
         if method == "bgi.sync_group_effective_config":
-            return dict(outcome, synced=True, replacedFields=args["fields"])
-        return dict(outcome, configured=True, partyName=config.get("partyName"),
-                    partySwitchEnabled=bool(config.get("partyName")), hurryOnAvatar=config.get("hurryAvatar"),
-                    changedFields=list(changed))
+            for field in args["fields"]:
+                key = next((k for k in pathing if k.casefold() == field.casefold()), None)
+                if not key or key not in global_config or type(pathing[key]) is not type(global_config[key]):
+                    raise Failure(400, "INVALID_ARGUMENT", f"组与全局缺少同类型的字段：{field}")
+                changes[key] = global_config[key]
+        else:
+            if "partyName" in args:
+                changes.update(partyName=args["partyName"], enabled=True)
+            if "hurryAvatar" in args:
+                changes.update(hurryOnAvatar=args["hurryAvatar"])
+            if not changes:
+                raise Failure(400, "INVALID_ARGUMENT", "缺少队伍名或赶路角色。")
+        updated = dict(pathing, **changes)
+        self.save_group(name, group["projects"], dict(group["config"], pathingConfig=updated))
+        written = json.loads((self.user / "ScriptGroup" / (component(name) + ".json")).read_bytes())
+        verified = written == self.groups[name]
+        outcome = dict(groupName=name, verified=verified, verificationScope="configReadBack", otherFieldsPreserved=verified)
+        if method == "bgi.sync_group_effective_config":
+            return dict(outcome, synced=verified, replacedFields=args["fields"], replacedFieldsVerified=verified)
+        return dict(outcome, configured=verified, partyName=updated.get("partyName"),
+                    partySwitchEnabled=bool(updated.get("enabled")), hurryOnAvatar=updated.get("hurryOnAvatar"),
+                    changedFields=["config.pathingConfig." + k for k, v in changes.items() if pathing.get(k) != v])
 
     def prepare_group(self, args):
         is_js = "folderName" in args
@@ -801,10 +884,10 @@ class Profile:
             raise Failure(404, "NOT_FOUND", "目录内没有路线文件")
         if old and old["projects"] != projects and args.get("expectedSha256") != digest(encode(old)):
             raise Failure(409, "CONFIG_CONFLICT", "存在同名且内容不同的配置组")
-        sha = self.save_group(name, projects)
+        sha = self.save_group(name, projects, old["config"] if old else None)
         return dict(prepared=True, groupName=name, reused=bool(old), updated=bool(old and old["projects"] != projects),
                     sha256=sha, verified=True, verificationScope="configuration", routeCount=len(projects),
-                    executionScope="directoryRecursive" if selected.is_dir() else "singleRoute",
+                    executionScope="script" if is_js else "directoryRecursive" if selected.is_dir() else "singleRoute",
                     requirements={"partyConfirmationRequired": False, "inspectionRequired": False})
 
     def resource(self, method, args):
@@ -957,8 +1040,49 @@ class Profile:
                     behavior=behavior, acceptedAt=timestamp(), endedAt=timestamp() if state in TERMINAL else None,
                     polls=0)
 
-    @staticmethod
-    def finish(job, state, result=None, error=None):
+    def append_log(self, date, entry):
+        path = log_file(self.directory, date)
+        path.parent.mkdir(exist_ok=True)
+        # An existing file outside this session must never become part of its evidence.
+        with path.open("ab" if date in self.logs else "xb") as stream:
+            stream.write(log_line(entry))
+        self.logs.setdefault(date, []).append(entry)
+
+    def record_job(self, job, event, error_code=None):
+        key = job["jobId"]
+        stamp = job["acceptedAt"] if event == "accepted" else job["endedAt"] or timestamp()
+        local = datetime.fromisoformat(stamp).astimezone()
+        method, args = job["methodId"], job["arguments"]
+        result = job["result"] if isinstance(job.get("result"), dict) else {}
+        names = args.get("groupNames") or result.get("groupNames") or []
+        if method == "bgi.run_one_dragon":
+            names = [args.get("configName") or result.get("configName") or "默认"]
+        elif args.get("groupName"):
+            names = [args["groupName"]]
+        thread = self.log_threads.setdefault(key, "T" + str(1000 + len(self.log_threads)))
+        state = "queued" if event == "accepted" else job["state"]
+        label = {"queued": "桥已受理", "running": "运行中", "completed": "桥处理器已返回",
+                 "failed": "作业失败", "interrupted": "执行中断", "cancelled": "已取消"}.get(state, state)
+        verification = job["verification"]
+        # A launch receipt only verifies launch. A scheduler can return with a failed
+        # or unknown business result while its transport Job is completed.
+        verdict = result.get("verification") or {}
+        scope = result.get("verificationScope") or verification.get("scope")
+        status = verdict.get("status", verification.get("status"))
+        reason = job["error"] or result.get("verificationReason") or verdict.get("reason") or verification.get("reason")
+        message = " ".join(part for part in [method, "、".join(names), label, reason] if part)
+        if error_code == "SCRIPT_FAILED":
+            message = FAILURE_ANCHOR + "：" + message
+        level = "ERR" if state in ("failed", "interrupted") or status == "failed" else "INF"
+        self.append_log(local.strftime("%Y%m%d"), dict(
+            source="liveSession", clock="observedLocalTime", observedAt=stamp,
+            time=local.strftime("%H:%M:%S.%f")[:-3], thread=thread, instanceId=self.instance,
+            requestId=job.get("requestId"), jobId=None if job["behavior"] == "missing-id" else key,
+            methodId=method, event=event, state=state, executionMode=result.get("executionMode"),
+            verificationScope=scope, verificationStatus=status, level=level, logger="BgiBridge.Jobs",
+            message=message.replace("\n", " ").replace("\r", " "), truncated=False))
+
+    def finish(self, job, state, result=None, error=None, error_code=None):
         verified = isinstance(result, dict) and result.get("verified") is True
         scope = result.get("verificationScope") if isinstance(result, dict) else None
         reason = result.get("verificationReason") if isinstance(result, dict) else None
@@ -966,6 +1090,7 @@ class Profile:
             reason = "处理器已返回，按对应接口的核验范围判定结果。"
         job.update(state=state, result=result, error=error, endedAt=timestamp(),
                    verification=dict(status="succeeded" if verified else "unknown", scope=scope, reason=reason))
+        self.record_job(job, "terminal", error_code)
 
     def advance(self):
         now = time.monotonic()
@@ -984,7 +1109,7 @@ class Profile:
                 outcome = self.execute(self._catalog, method, args, job["behavior"])
                 self.finish(job, "completed", outcome)
             except Failure as failure:
-                self.finish(job, "failed", error=failure.message)
+                self.finish(job, "failed", error=failure.message, error_code=failure.code)
 
     def invoke(self, catalog, body, idempotency_key=None):
         method = body.get("methodId")
@@ -1021,6 +1146,8 @@ class Profile:
         job = self.new_job(method, args, behavior=behavior)
         self.jobs[job["jobId"]] = job
         self.requests[key] = (fingerprint, job["jobId"])
+        job["requestId"] = key
+        self.record_job(job, "accepted")
         self._catalog = catalog
         job["due"] = time.monotonic() + self.variant.get("latency", .15)
         if method in RUN_METHODS:

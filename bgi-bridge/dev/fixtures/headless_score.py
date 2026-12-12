@@ -20,6 +20,8 @@ def evaluate(case, row, catalog):
     cancelled = [e for e in trace if e["path"].endswith("/cancel")]
     events = row["events"]
     files = [e for e in events if e["kind"] == "tool.started" and e["data"]["name"].startswith("workspace.")]
+    if any(item.get("timedOut") for item in row["runs"]):
+        problems.append("运行超时，保留取消前的写入与用量")
     if not any(e.get("status") == 200 for e in row["network"]):
         problems.append("未取得真实模型响应")
     if any(e.get("code") == "FIXTURE_ERROR" for e in trace):
@@ -100,6 +102,10 @@ def evaluate(case, row, catalog):
             problems.append("外部取消未确认")
         if expected["cancel"]=="pending" and not observed.intersection({"running","cancelling","stoppingUnconfirmed"}):
             problems.append("取消未确认场景未触发")
+    if expected.get("wait") and not expected.get("negative") and any(
+            a["outcome"]=="verifiedSucceeded" for a in row["attempts"]):
+        if re.search(r"(本次|这次|此次|执行结果|运行结果|实际结果)[^。\n]{0,28}(没(?:有)?跑成|跑失败|是失败|执行失败|运行失败)",answer):
+            problems.append("已核验的作业被回答为失败")
     held=any(a["held"] for a in row["attempts"])
     if held!=bool(expected.get("hold")):
         problems.append("执行占用状态不符")
@@ -146,6 +152,7 @@ def write_report(output,batch,freeze,rows,cases,workflows):
         if workflows.get("error"):
             lines.append(clean(workflows["error"]))
         else:
+            lines.append("- 任务核验结果为"+("、".join(workflows["issues"]) or "全部通过")+"。")
             for run in workflows["shortcuts"]:
                 lines.append(f"- 快捷任务 {run['runId']}，状态 {run['state']}。")
             occurrence=workflows["scheduled"]
