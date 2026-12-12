@@ -10,11 +10,11 @@
     "bytes": 11284681,
     "sha256": "2f2e61e9a7384e611084c2166db16b8f382fe37ab97f64c97138d0378106d609",
     "urls": [
-      "https://cnb.cool/pudding-player/Pudding/-/releases/download/bgi-v0.1.2/bgi-0.1.2-source.tar.gz",
+      "https://cnb.cool/pudding-player/Pudding/-/releases/download/bgi-v0.1.3/bgi-0.1.3-source.tar.gz",
       "https://codeload.github.com/babalae/better-genshin-impact/tar.gz/9bec4e1df2eab637ccb5f9808cc1900c9192d809"
     ]
   },
-  "version": "0.1.2",
+  "version": "0.1.3",
   "versionUrl": "https://raw.githubusercontent.com/Pudding-Player/Pudding-BGI-Bridge/main/plugins/bgi/version.json",
   "description": "开源的《原神》视觉辅助工具，支持自动拾取、剧情对话、钓鱼和地图追踪。",
   "skills": ["./skills"],

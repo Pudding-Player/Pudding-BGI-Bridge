@@ -281,6 +281,7 @@ fn required(value: Option<String>, key: &str) -> Result<String, Failure> {
 struct Failure {
     usage: bool,
     not_submitted: bool,
+    validation: Option<Value>,
     message: String,
 }
 
@@ -289,6 +290,7 @@ impl Failure {
         Self {
             usage: true,
             not_submitted: false,
+            validation: None,
             message: message.into(),
         }
     }
@@ -297,8 +299,14 @@ impl Failure {
         Self {
             usage: false,
             not_submitted: false,
+            validation: None,
             message: message.into(),
         }
+    }
+
+    fn invalid_call(mut self, read_key: Option<String>) -> Self {
+        self.validation = Some(json!({"stage":"toolInput","readKey":read_key}));
+        self.before_dispatch()
     }
 
     fn before_dispatch(mut self) -> Self {
@@ -715,9 +723,30 @@ impl BgiProvider {
         id: &str,
         arguments: Value,
     ) -> Result<Value, Failure> {
+        let key = execution_guard::method_read(id, &arguments);
         let (status, response) = self.submit(conn, id, false, arguments).await?;
-        // 受理回执原样返回：202 只表示桥已受理，不代表执行成功。
-        Ok(envelope(status, response))
+        let mut read = envelope(status, response);
+        read.as_object_mut().unwrap().remove("executionGuard");
+        let result = &read["result"];
+        if status == 200
+            && read["methodId"]
+                .as_str()
+                .is_some_and(|name| name.eq_ignore_ascii_case(id))
+            && read["error"].is_null()
+            && read["jobId"].is_null()
+            && result.as_object().is_some_and(|v| !v.is_empty())
+            && result["found"] != false
+            && result["error"].is_null()
+            && result["verified"] != false
+            && result["accepted"] != true
+            && !matches!(result["status"].as_str(), Some("unknown" | "failed"))
+            && result
+                .get("items")
+                .is_none_or(|items| items.as_array().is_some_and(|a| !a.is_empty()))
+        {
+            read["executionGuard"] = json!({"readKey":key});
+        }
+        Ok(read)
     }
 
     /// 写入调用：提交一次，回执带 jobId 时等到桥的 Job 终态并附上本次执行标记。
@@ -765,7 +794,17 @@ impl BgiProvider {
             .await
             .map_err(Failure::before_dispatch)?;
         if !is_success(status) {
-            return Err(rejected(conn, "读取方法描述", status, described).before_dispatch());
+            let missing = status == 404
+                && described["code"] == "NOT_FOUND"
+                && described.get("jobId").is_none()
+                && described["accepted"] != true;
+            let error = rejected(conn, "读取方法描述", status, described);
+            if missing {
+                // 只有能辨认出的只读入口才声明等价纠正。不存在的普通方法仍无法核对。
+                let key = execution_guard::catalog_input(id, &arguments);
+                return Err(error.invalid_call(key));
+            }
+            return Err(error.before_dispatch());
         }
         let callable = described.get("callable").and_then(Value::as_bool) == Some(true);
         let effect = described
@@ -794,11 +833,17 @@ impl BgiProvider {
             }
         }
         if !callable || !allowed {
-            if write && callable && effect == "readOnly" {
+            if write
+                && callable
+                && effect == "readOnly"
+                && described["methodId"]
+                    .as_str()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(id))
+            {
                 return Err(Failure::business(format!(
                     "方法 {id} 是只读方法，未派发。请用 api.read 和相同参数读取。"
                 ))
-                .before_dispatch());
+                .invalid_call(Some(execution_guard::method_read(id, &arguments))));
             }
             return Err(Failure::business(format!(
                 "方法 {id} 不能按{}契约调用（callable={callable}，effect={effect}）",
@@ -1225,7 +1270,18 @@ impl BgiProvider {
                 if !is_success(status) {
                     return Err(rejected(&conn, "搜索目录", status, body));
                 }
-                Ok(envelope(status, body))
+                let mut read = envelope(status, body);
+                read.as_object_mut().unwrap().remove("executionGuard");
+                if status == 200
+                    && read["error"].is_null()
+                    && read["items"].as_array().is_some_and(|items| {
+                        !items.is_empty() && read["total"].as_u64() == Some(items.len() as u64)
+                    })
+                    && let Some(key) = execution_guard::catalog_read(&Value::Object(args.clone()))
+                {
+                    read["executionGuard"] = json!({"readKey":key});
+                }
+                Ok(read)
             }
             "api.describe" => {
                 let id = required(arg_str(args, "methodId")?, "methodId")?;
@@ -1338,11 +1394,16 @@ impl ServerHandler for BgiProvider {
         }
         match response {
             Ok(value) => Ok(CallToolResult::structured(value).into()),
-            Err(e) if e.not_submitted => Ok(CallToolResult::structured_error(json!({
-                "submissionStatus": "notSubmitted",
-                "error": { "message": e.message },
-            }))
-            .into()),
+            Err(e) if e.not_submitted => {
+                let mut receipt = json!({
+                    "submissionStatus":"notSubmitted", "executed":false,
+                    "error":{"message":e.message},
+                });
+                if let Some(validation) = e.validation {
+                    receipt["validation"] = validation;
+                }
+                Ok(CallToolResult::structured_error(receipt).into())
+            }
             // 用法错误作为 MCP 协议错误返回。
             Err(e) if e.usage => Err(ErrorData::invalid_params(e.message, None)),
             // 桥侧业务失败保留安全文字，以 isError 结果返回。

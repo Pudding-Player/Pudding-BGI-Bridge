@@ -10,6 +10,43 @@ fn fingerprint(method: &str, target: &Value) -> String {
     format!("{:016x}", hasher.finish())
 }
 
+pub(super) fn method_read(id: &str, args: &Value) -> String {
+    fingerprint("api.read", &json!([id.to_ascii_lowercase(), args]))
+}
+
+/// A capability name is not a method ID. Recognize only the catalog's own
+/// declared names. No request is dispatched here.
+pub(super) fn catalog_input(id: &str, args: &Value) -> Option<String> {
+    const MANIFEST: &str = include_str!("../../.pudding-plugin/manifest.json");
+    let manifest: Value = serde_json::from_str(MANIFEST).ok()?;
+    let name = "api.search";
+    let canonical = format!("plugin.{}.{name}", manifest["id"].as_str()?);
+    let alias = manifest["entry"]["toolAliases"][name].as_str();
+    if id == name || alias == Some(id) || id == canonical {
+        catalog_read(args)
+    } else {
+        None
+    }
+}
+
+/// 目录查询的数量上限不改变目标。保留查询词、分组、起点和其他所有参数。
+pub(super) fn catalog_read(args: &Value) -> Option<String> {
+    let mut target = args.as_object()?.clone();
+    if target
+        .remove("limit")
+        .is_some_and(|limit| limit.as_u64().is_none())
+        || !["query", "group"].iter().any(|k| {
+            target
+                .get(*k)
+                .and_then(Value::as_str)
+                .is_some_and(|v| !v.trim().is_empty())
+        })
+    {
+        return None;
+    }
+    Some(fingerprint("api.search", &Value::Object(target)))
+}
+
 fn identity(id: &str, args: &Value) -> Value {
     let id = id.to_ascii_lowercase();
     let id = id.as_str();
@@ -128,6 +165,30 @@ pub(super) fn attach(job: &mut Value, id: &str, submitted: &Value) {
 mod tests {
     use super::*;
     use crate::can_prepare;
+
+    #[test]
+    fn corrected_reads_keep_the_same_target() {
+        let query = json!({"query":"alpha","group":"resources"});
+        let key = catalog_read(&query).unwrap();
+        assert_eq!(catalog_input("api.search", &query), Some(key.clone()));
+        assert_eq!(catalog_input("other.search", &query), None);
+        assert_eq!(
+            catalog_read(&json!({"query":"alpha","group":"resources","limit":4})),
+            Some(key.clone())
+        );
+        for other in [
+            json!({"query":"beta","group":"resources"}),
+            json!({"query":"alpha","group":"files"}),
+            json!({"query":"alpha","group":"resources","offset":1}),
+        ] {
+            assert_ne!(catalog_read(&other).unwrap(), key);
+        }
+        assert_ne!(method_read("list", &query), key);
+        assert_ne!(
+            method_read("list", &query),
+            method_read("list", &json!({"query":"beta"}))
+        );
+    }
 
     fn previous(guard: &Value, outcome: &str) -> Value {
         json!({"previous":[{"jobId":"original","guard":guard,"outcome":outcome}]})
