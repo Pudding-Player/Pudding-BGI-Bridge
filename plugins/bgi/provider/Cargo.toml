@@ -1,6 +1,6 @@
 [package]
 name = "pudding-bgi-provider"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 
 # 独立于主仓工作区：本 crate 嵌在主仓检出内，须显式声明自身的 workspace 根
@@ -9,6 +9,7 @@ edition = "2024"
 [dependencies]
 rmcp = { version = "=3.5.1", default-features = false, features = ["server", "transport-io"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+tokio-util = "0.7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

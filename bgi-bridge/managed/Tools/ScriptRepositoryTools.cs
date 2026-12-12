@@ -28,7 +28,7 @@ public static class ScriptRepositoryTools
             ["记录订阅并导入所选资源；未订阅的同路径本地资源不覆盖。"], "installed=true 且各目标已在 User 中存在才表示准备完成。",
             "按当前目标决定是否准备配置组。安装回执只核验所选资源与订阅记录。", "不自动删除已有资源。", [], "bridge-stable-operation");
         registry.Register(subscribeId, "repository", subscribeGuide.Purpose, Subscribe,
-            readOnly: false, destructive: true, inputSchema: AgentSchemas.Input(subscribeId), guide: subscribeGuide);
+            readOnly: false, destructive: true, inputSchema: AgentSchemas.Input(subscribeId), guide: subscribeGuide, allowedDuringPreparation: true);
         const string id = "bgi.update_subscribed_scripts";
         var guide = new AgentGuide(
             "更新脚本仓库与订阅内容",
@@ -49,7 +49,7 @@ public static class ScriptRepositoryTools
             readOnly: false,
             destructive: true,
             inputSchema: AgentSchemas.Input(id),
-            guide: guide);
+            guide: guide, allowedDuringPreparation: true);
     }
 
     private static void RegisterReader(MethodRegistry registry, string id, string title, string purpose, MethodHandler handler)

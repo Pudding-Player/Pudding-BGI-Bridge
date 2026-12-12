@@ -24,7 +24,7 @@ public static class PathingPreparationTools
             "删除该配置组后重新 prepare 即回到继承基线；不动路线与订阅。",
             [], "bridge-stable-operation");
         registry.Register(id, "scheduler", guide.Purpose, Prepare, readOnly: false, destructive: true,
-            inputSchema: AgentSchemas.Input(id), guide: guide);
+            inputSchema: AgentSchemas.Input(id), guide: guide, allowedDuringPreparation: true);
 
         const string partyId = "bgi.set_pathing_party";
         var partyGuide = new AgentGuide("设置配置组队伍与赶路角色", "把用户点名的队伍与赶路角色写入配置组的 pathingConfig；仅当组内战斗配置被证实是未配置的原生默认时，同步为全局当前有效值，自定义战斗配置保留。",
@@ -37,7 +37,7 @@ public static class PathingPreparationTools
             [JsonSerializer.SerializeToElement(new { groupName = "用户目录中读取到的精确配置组名称", expectedSha256 = new string('0', 64), partyName = "用户点名的队伍名", hurryAvatar = "玛薇卡" })],
             "bridge-stable-operation");
         registry.Register(partyId, "scheduler", partyGuide.Purpose, SetParty, readOnly: false, destructive: false,
-            inputSchema: AgentSchemas.Input(partyId), guide: partyGuide);
+            inputSchema: AgentSchemas.Input(partyId), guide: partyGuide, allowedDuringPreparation: true);
 
         const string inspectId = "bgi.inspect_group_effective";
         var inspectGuide = new AgentGuide("核对组有效配置来源", "只读揭示一个配置组各运行字段实际生效的值与来源（组内覆盖 vs 与全局当前值一致），以及有效战斗策略的类型/文件/版本与开头要求原文。",
@@ -63,7 +63,7 @@ public static class PathingPreparationTools
             [JsonSerializer.SerializeToElement(new { groupName = "组名", expectedSha256 = new string('0', 64), fields = new[] { "AutoFightConfig" } })],
             "bridge-stable-operation");
         registry.Register(syncId, "scheduler", syncGuide.Purpose, Sync, readOnly: false, destructive: false,
-            inputSchema: AgentSchemas.Input(syncId), guide: syncGuide);
+            inputSchema: AgentSchemas.Input(syncId), guide: syncGuide, allowedDuringPreparation: true);
     }
 
     public static string[] RouteFiles(string userRoot, string path)

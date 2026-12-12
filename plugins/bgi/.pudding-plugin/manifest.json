@@ -2,7 +2,8 @@
   "schemaVersion": 2,
   "id": "bgi",
   "name": "BetterGI",
-  "version": "0.1.0",
+  "version": "0.1.1",
+  "versionUrl": "https://raw.githubusercontent.com/Pudding-Player/Pudding-BGI-Bridge/main/plugins/bgi/version.json",
   "description": "开源的《原神》视觉辅助工具，支持自动拾取、剧情对话、钓鱼和地图追踪。",
   "skills": ["./skills"],
   "controls": {
@@ -32,6 +33,16 @@
       "job.cancel": "bgi.job.cancel"
     },
     "toolExecution": {
+      "groups.list": {
+        "effect": "readOnly",
+        "deferred": false,
+        "concurrencySafe": true,
+        "concurrency": "readParallel",
+        "risk": "observe",
+        "idempotency": "safeRetry",
+        "modelUsage": "none",
+        "searchHint": "本地配置组 调度器 已有组 名称 脚本和地图追踪路线"
+      },
       "connection.status": {
         "effect": "readOnly",
         "concurrencySafe": true,
@@ -103,12 +114,13 @@
       },
       "api.invoke": {
         "effect": "write",
+        "effectIsDynamic": true,
         "concurrencySafe": false,
         "concurrency": "serial",
         "idempotency": "neverRetry",
         "cancellation": "cooperative",
         "verification": "job",
-        "timeoutMs": 60000,
+        "timeoutMs": 14400000,
         "unattended": "forbidden",
         "deferred": true,
         "alwaysLoad": false,

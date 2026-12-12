@@ -5,9 +5,11 @@
 //! 连接管理在 connection_control，沿用原生桥的 bridge.config.json。
 
 mod connection_control;
+mod groups;
 mod recovery_control;
 
-use std::{path::PathBuf, time::Duration};
+use std::{collections::HashMap, path::PathBuf, sync::Mutex, time::Duration};
+use tokio_util::sync::CancellationToken;
 
 use reqwest::Url;
 use rmcp::{
@@ -33,6 +35,8 @@ const POLL_MAX_MS: u64 = 5_000;
 const POLL_FAILURE_LIMIT: u8 = 3;
 const METHOD_RUN_SCRIPT_GROUPS: &str = "bgi.run_script_groups";
 const METHOD_EXIT_GAME: &str = "bgi.exit_game";
+const EXECUTION_PROTOCOL: &str = "io.pudding/execution";
+const CANCEL_CALL: &str = "execution.cancel";
 
 /// 与原生桥的 bridge.config.json 同一字段集里本进程用到的两项；其余字段原样保留。
 #[derive(Deserialize)]
@@ -406,6 +410,15 @@ fn tools() -> Result<Vec<Tool>, ErrorData> {
     });
     Ok(vec![
         tool(
+            "groups.list",
+            "读取本地配置组",
+            "列出当前连接实例的调度组和组内项目，包含是否启用、脚本或路线名称与顺序。可按配置组名过滤。",
+            json!({"type":"object","properties":{
+                "query":{"type":"string"},"offset":{"type":"integer","minimum":0},
+                "limit":{"type":"integer","minimum":1,"maximum":50}
+            },"additionalProperties":false}),
+        )?,
+        tool(
             "connection.status",
             "连接状态",
             "检查本插件是否已配置并能握手上 BetterGI 桥（读取原生 /info 并认协议）。\
@@ -444,7 +457,7 @@ fn tools() -> Result<Vec<Tool>, ErrorData> {
         tool(
             "api.search",
             "搜索接口目录",
-            "按关键字和分组搜索 BetterGI 桥暴露的只读与可调用方法。",
+            "按关键字和分组搜索当前 BetterGI 的运行状态、设置、配置组、仓库资源、错误日志、页面与任务方法。返回目录摘要和调用条件。",
             json!({
                 "type": "object",
                 "properties": {
@@ -464,7 +477,7 @@ fn tools() -> Result<Vec<Tool>, ErrorData> {
         tool(
             "api.read",
             "只读调用",
-            "调用 effect 为 readOnly 的方法并返回结果。其他 effect 会被拒绝。",
+            "按当前目录中的标识读取运行状态、设置、日志或资源。仅接受只读方法，返回当前实例实际观测。",
             json!({
                 "type": "object",
                 "properties": {
@@ -631,7 +644,18 @@ fn tools() -> Result<Vec<Tool>, ErrorData> {
 }
 
 #[derive(Default)]
-struct BgiProvider;
+struct BgiProvider {
+    active: Mutex<HashMap<uuid::Uuid, CancellationToken>>,
+}
+
+/// 操作契约从当前桥的描述取得。未知的宿主动作默认不授予启动权限。
+fn can_prepare(description: &Value) -> bool {
+    match description["effect"].as_str() {
+        Some("configurationWrite" | "readOnly") => true,
+        Some("hostCommand") => description["allowedDuringPreparation"] == true,
+        _ => false,
+    }
+}
 
 impl BgiProvider {
     /// 只读调用按原语义返回桥的同步结果或受理回执，不等待 Job。
@@ -655,7 +679,9 @@ impl BgiProvider {
         id: &str,
         arguments: Value,
     ) -> Result<Value, Failure> {
-        let (status, accepted) = self.submit(conn, id, true, arguments).await?;
+        let (status, accepted) = self
+            .submit_scoped(conn, id, true, arguments, Some(context))
+            .await?;
         Ok(self
             .settle(conn, context, id, status, &accepted)
             .await?
@@ -669,6 +695,17 @@ impl BgiProvider {
         id: &str,
         write: bool,
         arguments: Value,
+    ) -> Result<(u16, Value), Failure> {
+        self.submit_scoped(conn, id, write, arguments, None).await
+    }
+
+    async fn submit_scoped(
+        &self,
+        conn: &Connection,
+        id: &str,
+        write: bool,
+        arguments: Value,
+        context: Option<&RequestContext<RoleServer>>,
     ) -> Result<(u16, Value), Failure> {
         let segments = id_segments(id).map_err(Failure::before_dispatch)?;
         let describe_url = endpoint(&conn.base, &["bridge", "v1", "catalog"], &segments)
@@ -690,6 +727,22 @@ impl BgiProvider {
         } else {
             effect == "readOnly"
         };
+        if let Some(context) = context {
+            if context.ct.is_cancelled() {
+                return Err(Failure::business("操作已取消，尚未派发。").before_dispatch());
+            }
+            if context
+                .meta
+                .get(EXECUTION_PROTOCOL)
+                .is_some_and(|scope| scope["preparationOnly"] == true)
+                && !can_prepare(&described)
+            {
+                return Err(
+                    Failure::business("仅允许准备配置，未向外部软件派发运行操作。")
+                        .before_dispatch(),
+                );
+            }
+        }
         if !callable || !allowed {
             return Err(Failure::business(format!(
                 "方法 {id} 不能按{}契约调用（callable={callable}，effect={effect}）",
@@ -788,7 +841,9 @@ impl BgiProvider {
             _ => return Err(Failure::usage(format!("未知工具：{name}"))),
         };
         // 只提交一次；等待失败也不重新提交。
-        let (status, accepted) = self.submit(conn, id, true, arguments).await?;
+        let (status, accepted) = self
+            .submit_scoped(conn, id, true, arguments, Some(context))
+            .await?;
         match self.settle(conn, context, id, status, &accepted).await? {
             Some(job) => Ok(job),
             // 这个工具声明等待到完成，没有 jobId 就等不到，不能把受理当结果。
@@ -968,6 +1023,7 @@ impl BgiProvider {
         }
         let conn = Connection::load().map_err(Failure::business)?;
         match name {
+            "groups.list" => groups::list(&conn, args).await,
             "api.search" => {
                 let mut query = Vec::new();
                 // 公开参数名沿用旧绑定使用的 query，桥的 HTTP 目录接口仍叫 q。
@@ -1012,7 +1068,11 @@ impl BgiProvider {
             }
             "job.get" | "job.cancel" => {
                 let job_id = required(arg_str(args, "jobId")?, "jobId")?;
-                self.job(&conn, &job_id, name == "job.cancel").await
+                if name == "job.cancel" {
+                    self.cancel_wait(&conn, &job_id).await
+                } else {
+                    self.job(&conn, &job_id, false).await
+                }
             }
             "run_script_groups" | "close_game" => self.action(&conn, context, name, args).await,
             _ => Err(Failure::usage(format!("未知工具：{name}"))),
@@ -1022,21 +1082,27 @@ impl BgiProvider {
 
 impl ServerHandler for BgiProvider {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+        let mut capabilities = ServerCapabilities::builder().enable_tools().build();
+        capabilities.experimental = Some(
+            [(
+                EXECUTION_PROTOCOL.to_string(),
+                Map::from_iter([
+                    ("preparationOnly".to_string(), json!(true)),
+                    ("cancelTool".to_string(), json!(CANCEL_CALL)),
+                ]),
+            )]
+            .into(),
+        );
+        ServerConfig::new(capabilities)
             .with_protocol_version(ProtocolVersion::V_2025_11_25)
             .with_server_info(Implementation::new(
                 "pudding-bgi-provider",
                 env!("CARGO_PKG_VERSION"),
             ))
             .with_instructions(
-                "BetterGI 桥的 MCP 转发器。先调用 connection.status 确认连接，未连接时调用 \
-                 connection.connect（只有用户主动要求启动才传 startIfNotRunning，并给出 bettergiPath \
-                 或沿用记住的路径）；\
-                 只读用 api.read，写入用 api.invoke，它等到桥的 Job 终态才返回；\
-                 Job 的 completed 不等于业务达成，要看 verification。立即交接配置组用 api.invoke 调当前运行方法并保持 \
-                 waitForCompletion=false；只有明确要求等结果或定时绑定时才用 run_script_groups。\
-                 退出原神用 close_game；两者都等到桥的 Job 终态才返回。定时结束要关掉 BetterGI 本身用 \
-                 close_tool，它只关当前已连接的官方 BetterGI，并等到进程退出才报成功。",
+                "从当前实例的能力目录获取可用方法和参数。配置组摘要来自本地调度器，脚本仓库记录与本地安装记录分开。\
+                 只读问题不改变设置或启动任务。仅需交接时保留后台执行语义，明确要求等待再核对终态。\
+                 完成范围以 verification 为准，不能从无关日志推断当前作业结果。状态未知时保留作业标识并报告证据，避免重复提交。",
             )
     }
 
@@ -1059,7 +1125,35 @@ impl ServerHandler for BgiProvider {
     ) -> Result<CallToolResponse, ErrorData> {
         let name = request.name;
         let args = request.arguments.unwrap_or_default();
-        match self.dispatch(&_context, &name, &args).await {
+        if name == CANCEL_CALL {
+            let key = args
+                .get("callId")
+                .and_then(Value::as_str)
+                .and_then(|s| uuid::Uuid::parse_str(s).ok())
+                .ok_or_else(|| ErrorData::invalid_params("缺少有效的调用标识", None))?;
+            let active = self.active.lock().unwrap().get(&key).cloned();
+            if let Some(token) = &active {
+                token.cancel();
+            }
+            return Ok(CallToolResult::structured(json!({"requested":active.is_some()})).into());
+        }
+        let key = _context
+            .meta
+            .get(EXECUTION_PROTOCOL)
+            .and_then(|scope| scope["callId"].as_str())
+            .and_then(|s| uuid::Uuid::parse_str(s).ok());
+        if let Some(key) = key {
+            let mut active = self.active.lock().unwrap();
+            if active.contains_key(&key) {
+                return Err(ErrorData::invalid_params("调用标识重复", None));
+            }
+            active.insert(key, _context.ct.clone());
+        }
+        let response = self.dispatch(&_context, &name, &args).await;
+        if let Some(key) = key {
+            self.active.lock().unwrap().remove(&key);
+        }
+        match response {
             Ok(value) => Ok(CallToolResult::structured(value).into()),
             Err(e) if e.not_submitted => Ok(CallToolResult::structured_error(json!({
                 "submissionStatus": "notSubmitted",
@@ -1075,7 +1169,9 @@ impl ServerHandler for BgiProvider {
 }
 
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let service = BgiProvider.serve(rmcp::transport::stdio()).await?;
+    let service = BgiProvider::default()
+        .serve(rmcp::transport::stdio())
+        .await?;
     let reason = service.waiting().await?;
     eprintln!("pudding-bgi-provider 已停止：{reason:?}");
     Ok(())

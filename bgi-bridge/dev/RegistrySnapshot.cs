@@ -28,7 +28,7 @@ internal static class RegistrySnapshot
             {
                 var id = (string)Read(descriptor, "Id")!;
                 var entry = new JsonObject();
-                foreach (var property in new[] { "Group", "Summary", "ReadOnly", "Destructive", "Effect", "RequiresGameReady", "Preparation", "OwnsHostCancellation", "InputSchema", "OutputSchema" })
+                foreach (var property in new[] { "Group", "Summary", "ReadOnly", "Destructive", "Effect", "RequiresGameReady", "Preparation", "OwnsHostCancellation", "AllowedDuringPreparation", "InputSchema", "OutputSchema" })
                     entry[JsonNamingPolicy.CamelCase.ConvertName(property)] = JsonSerializer.SerializeToNode(Read(descriptor, property));
                 entry["guide"] = JsonSerializer.SerializeToNode(Read(descriptor, "Guide"), new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
                 if (records.TryGetValue(id, out var previous))

@@ -336,6 +336,7 @@ public sealed class BridgeHost(BridgeConfig config, MethodRegistry registry, Job
             summary = descriptor.Guide.Purpose, guide = descriptor.Guide,
             inputSchema = descriptor.InputSchema, outputSchema = descriptor.OutputSchema,
             effect = descriptor.Effect,
+            allowedDuringPreparation = descriptor.AllowedDuringPreparation,
             preparation = descriptor.Preparation,
             executionMode = descriptor.ReadOnly ? "inline" : "job",
             concurrency = descriptor.ReadOnly ? "parallel" : "gameExclusive",

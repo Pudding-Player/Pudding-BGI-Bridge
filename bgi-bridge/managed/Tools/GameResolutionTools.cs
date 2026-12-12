@@ -38,7 +38,7 @@ public static class GameResolutionTools
             destructive: false,
             inputSchema: Schema(),
             guide: guide,
-            requiresGameReady: false);
+            requiresGameReady: false, allowedDuringPreparation: true);
     }
 
     private static JsonElement Schema() =>

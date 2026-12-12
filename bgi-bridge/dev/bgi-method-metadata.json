@@ -8,6 +8,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -102,6 +103,7 @@
     "requiresGameReady": true,
     "preparation": null,
     "ownsHostCancellation": true,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -182,6 +184,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -295,6 +298,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -374,6 +378,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -467,6 +472,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -548,6 +554,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -625,6 +632,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -690,6 +698,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -802,6 +811,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -898,6 +908,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "additionalProperties": false
@@ -962,6 +973,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1086,6 +1098,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1200,6 +1213,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1293,6 +1307,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -1358,6 +1373,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1450,6 +1466,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1515,6 +1532,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1638,6 +1656,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1708,6 +1727,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1770,6 +1790,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1871,6 +1892,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1947,6 +1969,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -2002,6 +2025,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -2059,6 +2083,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -2116,6 +2141,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2204,6 +2230,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -2270,6 +2297,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": true,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2384,6 +2412,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": true,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2471,6 +2500,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2620,6 +2650,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2740,6 +2771,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -2804,6 +2836,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2964,6 +2997,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3080,6 +3114,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3146,6 +3181,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3200,6 +3236,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3293,6 +3330,7 @@
     "requiresGameReady": true,
     "preparation": "ensureGameReady",
     "ownsHostCancellation": true,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3607,6 +3645,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": true,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3921,6 +3960,7 @@
     "requiresGameReady": true,
     "preparation": "ensureGameReady",
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4002,6 +4042,7 @@
     "requiresGameReady": true,
     "preparation": "ensureGameReady",
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4125,6 +4166,7 @@
     "requiresGameReady": true,
     "preparation": "ensureGameReady",
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4292,6 +4334,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4405,6 +4448,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4565,6 +4609,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": true,
     "inputSchema": {
       "type": "object",
       "required": [
@@ -4670,6 +4715,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": true,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4805,6 +4851,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4911,6 +4958,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -5020,6 +5068,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -5100,6 +5149,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": true,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5179,6 +5229,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": true,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5298,6 +5349,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5353,6 +5405,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5408,6 +5461,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5506,6 +5560,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5561,6 +5616,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5625,6 +5681,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5685,6 +5742,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5757,6 +5815,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5846,6 +5905,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5912,6 +5972,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": true,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -6019,6 +6080,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -6350,6 +6412,7 @@
     "requiresGameReady": false,
     "preparation": null,
     "ownsHostCancellation": false,
+    "allowedDuringPreparation": false,
     "inputSchema": {
       "type": "object",
       "properties": {

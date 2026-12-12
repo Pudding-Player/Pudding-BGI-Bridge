@@ -19,7 +19,7 @@ public static class JavaScriptPreparationTools
             ["folderName 来自 JsScript；先读取 manifest、settingsUi 和 README；settings 只填写已定义参数。groupName 依据用户目标直接取简短自然名，如“莉奈娅挖矿”“兽怪暴徒”；不拼目录、作者、时间或参数长句，不为命名再次提问，缺省时自动生成。"],
             ["创建配置组；有 expectedSha256 时仅更新唯一匹配脚本的指定设置。"], "prepared=true、verified=true 表示已回读当前配置。",
             "用户只要求配置时，完成保存后结束。", "已有组的其余参数与任务保留。", [], "bridge-stable-operation");
-        registry.Register(id, "scheduler", guide.Purpose, Prepare, readOnly: false, guide: guide);
+        registry.Register(id, "scheduler", guide.Purpose, Prepare, readOnly: false, guide: guide, allowedDuringPreparation: true);
     }
 
     private static Task<object?> Prepare(JsonElement arguments, CancellationToken cancellation) => Ui.InvokeAsync<object?>(() =>
