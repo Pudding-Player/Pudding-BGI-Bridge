@@ -61,19 +61,18 @@ impl Connection {
 
     /// 每次调用重新读取配置，配置缺失或无效都视为未连接。
     fn load() -> Result<Self, String> {
-        let dir = std::env::var("PUDDING_PLUGIN_DATA_DIR").map_err(|_| {
-            "未设置 PUDDING_PLUGIN_DATA_DIR，无法定位 bridge.config.json，BetterGI 桥未连接"
-                .to_string()
-        })?;
+        let dir = std::env::var("PUDDING_PLUGIN_DATA_DIR")
+            .map_err(|_| "无法找到 BetterGI 插件的数据目录。".to_string())?;
         let path: PathBuf = PathBuf::from(dir).join(CONFIG_FILE);
-        let raw = std::fs::read_to_string(&path).map_err(|_| {
-            format!(
-                "数据目录中没有 {CONFIG_FILE}，BetterGI 桥未连接；调用 connection.connect 建立连接"
-            )
+        let raw = std::fs::read_to_string(&path).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                "打开 BetterGI 后，点击「连接」。".to_string()
+            } else {
+                format!("无法读取 BetterGI 的连接配置（{error}）。")
+            }
         })?;
-        let config: BridgeConfig = serde_json::from_str(&raw).map_err(|e| {
-            format!("{CONFIG_FILE} 无法解析：{e}；调用 connection.connect 建立连接")
-        })?;
+        let config: BridgeConfig = serde_json::from_str(&raw)
+            .map_err(|e| format!("BetterGI 的连接配置有误（{e}），请重新连接。"))?;
         Self::from_listen(&config.listen, config.token)
     }
 
@@ -81,9 +80,7 @@ impl Connection {
     fn from_listen(listen: &str, token: Option<String>) -> Result<Self, String> {
         let listen = listen.trim();
         if listen.is_empty() {
-            return Err(format!(
-                "{CONFIG_FILE} 缺少 listen，BetterGI 桥未连接；调用 connection.connect 建立连接"
-            ));
+            return Err("BetterGI 的连接地址为空，请重新连接。".into());
         }
         let raw = if listen.contains("://") {
             listen.to_string()

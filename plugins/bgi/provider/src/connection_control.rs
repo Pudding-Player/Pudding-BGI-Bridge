@@ -50,15 +50,12 @@ const INFO_WAIT: Duration = Duration::from_secs(20);
 const INFO_POLL: Duration = Duration::from_millis(300);
 
 pub(crate) fn data_dir() -> Result<PathBuf, Failure> {
-    let raw = std::env::var("PUDDING_PLUGIN_DATA_DIR").map_err(|_| {
-        Failure::business(
-            "未设置 PUDDING_PLUGIN_DATA_DIR，无法定位本插件的数据目录，BetterGI 桥未连接",
-        )
-    })?;
+    let raw = std::env::var("PUDDING_PLUGIN_DATA_DIR")
+        .map_err(|_| Failure::business("未设置插件数据目录，无法连接 BetterGI。"))?;
     let path = PathBuf::from(raw);
     if !path.is_absolute() {
         return Err(Failure::business(
-            "PUDDING_PLUGIN_DATA_DIR 必须是绝对路径，BetterGI 桥未连接",
+            "插件数据目录需要使用绝对路径，无法连接 BetterGI。",
         ));
     }
     Ok(path)
@@ -83,7 +80,7 @@ fn bridge_dir() -> Result<PathBuf, Failure> {
         }
     }
     Err(Failure::business(
-        "无法连接 BetterGI：安装不完整，找不到完整的原生桥文件。请重新安装 Pudding。",
+        "BetterGI 的连接组件不完整，请重新安装 Pudding。",
     ))
 }
 
@@ -92,7 +89,7 @@ async fn live_info(conn: &Connection) -> Result<Value, Failure> {
     let url = super::endpoint(&conn.base, &["bridge", "v1", "info"], &[])?;
     let (status, body) = conn.send(url, None).await?;
     if !is_success(status) {
-        return Err(rejected(conn, "读取桥信息", status, body));
+        return Err(rejected(conn, "读取 BetterGI 连接信息", status, body));
     }
     if body.get("protocolVersion").and_then(Value::as_str) != Some("1")
         || body
@@ -101,7 +98,7 @@ async fn live_info(conn: &Connection) -> Result<Value, Failure> {
             .is_none_or(str::is_empty)
     {
         return Err(Failure::business(
-            "这个地址上连上的不是可用的 BetterGI 桥（protocolVersion 或 instanceId 不符）",
+            "无法确认当前地址上的 BetterGI 实例，请检查连接设置。",
         ));
     }
     Ok(body)
@@ -121,7 +118,7 @@ fn supports_control(info: &Value) -> bool {
 async fn set_enabled(conn: &Connection, info: &Value, enabled: bool) -> Result<(), Failure> {
     if !supports_control(info) {
         return Err(Failure::business(
-            "当前 BetterGI 里的桥不支持连接开关。请退出 BetterGI 后重新连接。",
+            "当前连接组件不支持切换连接状态，请退出 BetterGI 后重新连接。",
         ));
     }
     let url = super::endpoint(&conn.base, &["bridge", "v1", "control"], &[])?;
@@ -131,7 +128,7 @@ async fn set_enabled(conn: &Connection, info: &Value, enabled: bool) -> Result<(
     }
     if body.get("enabled") != Some(&Value::Bool(enabled)) {
         return Err(Failure::business(format!(
-            "连接状态未确认，桥的回执：{}",
+            "无法确认 BetterGI 的连接状态（{}）。",
             conn.redact(super::body_text(&body))
         )));
     }
@@ -148,7 +145,7 @@ pub(crate) async fn status() -> Value {
             "connected": false,
             "enabled": false,
             "instanceId": info["instanceId"],
-            "reason": "桥仍在 BetterGI 中运行，但连接已断开；调用 connection.connect 重新开启",
+            "reason": "已与 BetterGI 断开连接，点击「连接」即可恢复。",
         }),
         Ok(info) => {
             // 只认桥 /info 自己报的顶层字段；缺失或空串就不报，不另行推测。
@@ -184,7 +181,7 @@ pub(crate) async fn disconnect() -> Result<Value, Failure> {
             return Ok(json!({
                 "connected": false,
                 "changed": false,
-                "reason": format!("桥当前没有响应，没有需要断开的连接：{}", e.message),
+                "reason": format!("BetterGI 的连接组件未响应（{}）。", e.message),
             }));
         }
     };
@@ -195,7 +192,7 @@ pub(crate) async fn disconnect() -> Result<Value, Failure> {
         "enabled": false,
         "instanceId": info["instanceId"],
         // 桥仍驻留在 BetterGI 进程里；完全卸下需要退出 BetterGI。
-        "note": "连接已断开，BetterGI 里的桥仍驻留；如需完全卸下，请退出 BetterGI。",
+        "note": "已断开连接。退出 BetterGI 后将卸载连接组件。",
     }))
 }
 
