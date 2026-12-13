@@ -11,8 +11,8 @@ use std::{
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, WAIT_OBJECT_0, WAIT_TIMEOUT},
     System::Threading::{
-        CreateProcessW, PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOW, WaitForInputIdle,
-        WaitForSingleObject,
+        CreateEventW, CreateProcessW, PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOW,
+        WaitForInputIdle, WaitForSingleObject,
     },
     UI::WindowsAndMessaging::{
         EnumThreadWindows, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetForegroundWindow,
@@ -21,7 +21,7 @@ use windows_sys::Win32::{
     },
 };
 
-pub(super) fn start(executable: &Path, directory: &Path) -> io::Result<()> {
+pub(super) fn start(executable: &Path, directory: &Path) -> io::Result<OwnedHandle> {
     let exe: Vec<_> = executable.as_os_str().encode_wide().chain([0]).collect();
     let dir: Vec<_> = directory.as_os_str().encode_wide().chain([0]).collect();
     let startup = STARTUPINFOW {
@@ -55,8 +55,19 @@ pub(super) fn start(executable: &Path, directory: &Path) -> io::Result<()> {
         )
     };
 
-    // STARTF_USESHOWWINDOW 只管首次显示。BetterGI 的 WPF 主窗会在加载时主动激活。
-    // 先等它真正收起，再由 StartupVisibility.Normalize 同步托盘的 WPF 可见状态。
+    // 本次启动意愿交给同一会话、同一新进程的 WPF 主窗口消费。连接完成或失败即释放，
+    // 不写入配置，也不在以后连接已运行实例时重新发送。
+    let name: Vec<_> = format!(r"Local\Pudding.BetterGI.TrayStart.{}", process.dwProcessId)
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    let event = unsafe { CreateEventW(std::ptr::null(), 0, 1, name.as_ptr()) };
+    if event.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    let request = unsafe { OwnedHandle::from_raw_handle(event) };
+
+    // 先尽快收起首次显示的窗口。最终状态由 WPF 在启动完成时确认。
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut hidden_since = None;
     while Instant::now() < deadline {
@@ -88,28 +99,27 @@ pub(super) fn start(executable: &Path, directory: &Path) -> io::Result<()> {
                 && unsafe { WaitForInputIdle(child.as_raw_handle(), 0) } == WAIT_OBJECT_0
                 && unsafe { IsWindowVisible(window) } == 0
             {
-                return Ok(());
+                return Ok(request);
             }
             continue;
         }
         if unsafe { ShowWindowAsync(window, SW_HIDE) } == 0 {
-            return Err(io::Error::last_os_error());
+            break;
         }
         if !previous.is_null() && unsafe { GetForegroundWindow() } == window {
             unsafe { SetForegroundWindow(previous) };
         }
-        while Instant::now() < deadline {
+        let hide_deadline = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < hide_deadline {
             if unsafe { IsWindowVisible(window) } == 0 {
-                return Ok(());
+                return Ok(request);
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        return Err(io::Error::other("BetterGI 主窗口未能收起。"));
+        break;
     }
-    Err(io::Error::new(
-        io::ErrorKind::TimedOut,
-        "等待 BetterGI 主窗口超时，请检查软件是否已启动。",
-    ))
+    // 首窗可能由其他 UI 线程创建，仍让 WPF 按实际 MainWindow 完成本次请求。
+    Ok(request)
 }
 
 fn window_process(window: HWND) -> u32 {

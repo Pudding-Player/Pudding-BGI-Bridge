@@ -627,7 +627,7 @@ dependencies = [
 
 [[package]]
 name = "pudding-bgi-provider"
-version = "0.1.4+6d13fcd"
+version = "0.1.4+tray.2"
 dependencies = [
  "reqwest",
  "rmcp",

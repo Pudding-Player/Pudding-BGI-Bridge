@@ -588,18 +588,14 @@ pub(crate) async fn connect(args: &Map<String, Value>) -> Result<Value, Failure>
     }
 
     // 默认连接已运行的实例；只有用户主动要求且宿主未运行时才启动它。
-    let launched = if start_requested {
-        if host_running(&source, &user_dir).await? {
-            false
-        } else {
-            let executable = executable.as_deref().ok_or_else(|| {
-                Failure::usage("还没有可用的启动路径。请先打开 BetterGI，再点击“连接”。")
-            })?;
-            launch_host(executable, &source, &user_dir, silent).await?;
-            true
-        }
+    let (launched, _tray_request) = if start_requested && !host_running(&source, &user_dir).await? {
+        let executable = executable.as_deref().ok_or_else(|| {
+            Failure::usage("还没有可用的启动路径。请先打开 BetterGI，再点击“连接”。")
+        })?;
+        let request = launch_host(executable, &source, &user_dir, silent).await?;
+        (true, request)
     } else {
-        false
+        (false, None)
     };
 
     let listen = conn.listen_text();
@@ -987,18 +983,24 @@ async fn host_running(source: &Path, user_dir: &Path) -> Result<bool, Failure> {
     }
 }
 
+#[cfg(windows)]
+type TrayRequest = std::os::windows::io::OwnedHandle;
+#[cfg(not(windows))]
+type TrayRequest = ();
+
 async fn start_application(
     executable: &Path,
     directory: &Path,
     silent: bool,
-) -> std::io::Result<()> {
+) -> std::io::Result<Option<TrayRequest>> {
     #[cfg(windows)]
     if silent {
         let exe = executable.to_owned();
         let dir = directory.to_owned();
         return tokio::task::spawn_blocking(move || super::tray_start::start(&exe, &dir))
             .await
-            .map_err(std::io::Error::other)?;
+            .map_err(std::io::Error::other)?
+            .map(Some);
     }
     #[cfg(not(windows))]
     let _ = silent;
@@ -1008,7 +1010,7 @@ async fn start_application(
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .map(|_| ())
+        .map(|_| None)
 }
 
 /// 显式启动用户给出的 BetterGI.exe，并等它的进程出现。
@@ -1017,11 +1019,11 @@ async fn launch_host(
     source: &Path,
     user_dir: &Path,
     silent: bool,
-) -> Result<(), Failure> {
+) -> Result<Option<TrayRequest>, Failure> {
     let directory = executable
         .parent()
         .ok_or_else(|| Failure::usage("BetterGI 安装位置无效，请重新选择。"))?;
-    start_application(executable, directory, silent)
+    let request = start_application(executable, directory, silent)
         .await
         .map_err(|e| Failure::business(format!("启动 BetterGI 失败：{e}")))?;
     let started = Instant::now();
@@ -1033,7 +1035,7 @@ async fn launch_host(
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
-    Ok(())
+    Ok(request)
 }
 
 /// 用工作副本里的注入器连接正在运行的 BetterGI；退出码按注入器自己的定义转成提示。
