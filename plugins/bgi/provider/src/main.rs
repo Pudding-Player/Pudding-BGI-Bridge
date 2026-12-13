@@ -149,12 +149,12 @@ impl Connection {
         let response = request
             .send()
             .await
-            .map_err(|e| Failure::business(self.redact(format!("无法连接 BetterGI 桥：{e}"))))?;
+            .map_err(|_| Failure::business("无法连接 BetterGI，请确认软件已打开后重试。"))?;
         let status = response.status().as_u16();
         let text = response
             .text()
             .await
-            .map_err(|e| Failure::business(self.redact(format!("读取桥响应失败：{e}"))))?;
+            .map_err(|_| Failure::business("BetterGI 没有响应，请稍后重试。"))?;
         let value = serde_json::from_str(&text).unwrap_or(Value::String(text));
         Ok((status, value))
     }
@@ -317,7 +317,7 @@ impl Failure {
 
 fn rejected(conn: &Connection, action: &str, status: u16, body: Value) -> Failure {
     let text = conn.redact(body_text(&body));
-    Failure::business(format!("{action}被桥拒绝（HTTP {status}）：{text}"))
+    Failure::business(format!("{action}被插件拒绝（HTTP {status}）：{text}"))
 }
 
 fn is_success(status: u16) -> bool {
@@ -479,14 +479,14 @@ fn tools() -> Result<Vec<Tool>, ErrorData> {
         tool(
             "connection.status",
             "连接状态",
-            "检查本插件是否已配置并能握手上 BetterGI 桥（读取原生 /info 并认协议）。\
-             未连接时如实返回原因，不启动宿主。",
+            "检查 BetterGI 是否已连接。\
+             未连接时只返回状态和原因，不启动软件。",
             json!({ "type": "object", "properties": {}, "additionalProperties": false }),
         )?,
         tool(
             "connection.connect",
             "连接 BetterGI",
-            "让本插件连上 BetterGI 自身的桥。默认连接已经在运行的 BetterGI 实例；桥已在监听时直接复用，\
+            "连接 BetterGI。默认连接已经打开的 BetterGI，已有连接时直接复用，\
              断开过的只重新打开开关。只有用户主动要求启动时才传 startIfNotRunning，并传 bettergiPath \
              或沿用本插件此前记住的、仍存在的 BetterGI.exe。",
             json!({
@@ -494,7 +494,12 @@ fn tools() -> Result<Vec<Tool>, ErrorData> {
                 "properties": {
                     "bettergiPath": {
                         "type": "string",
-                        "description": "BetterGI 安装目录或 BetterGI.exe 的绝对路径；省略时沿用本插件记住的路径，没有则不启动宿主。"
+                        "description": "BetterGI 安装目录或 BetterGI.exe 的绝对路径；省略时沿用本插件记住的路径，没有则不启动软件。"
+                    },
+                    "launchSilently": {
+                        "type": "boolean",
+                        "default": connection_control::previous_silent_launch(),
+                        "description": "由插件启动 BetterGI 时不显示主窗口。不会隐藏已打开的窗口。"
                     },
                     "startIfNotRunning": {
                         "type": "boolean",
@@ -508,8 +513,7 @@ fn tools() -> Result<Vec<Tool>, ErrorData> {
         tool(
             "connection.disconnect",
             "断开 BetterGI",
-            "关闭本插件与 BetterGI 桥的连接（原生连接开关）。桥仍驻留在 BetterGI 进程里，\
-             完全卸下需要退出 BetterGI。",
+            "断开与 BetterGI 的连接，保留已打开的软件。",
             json!({ "type": "object", "properties": {}, "additionalProperties": false }),
         )?,
         tool(
@@ -549,7 +553,7 @@ fn tools() -> Result<Vec<Tool>, ErrorData> {
             "api.invoke",
             "写入调用",
             "只调用 configurationWrite、gameWrite 或 hostCommand 方法。预览等只读方法用 api.read。\
-             只提交一次，等待并返回桥的 Job 终态，不用再用 job.get 查询。state 为 completed 只表示调用正常结束，\
+             只提交一次，等待并返回插件的 Job 终态，不用再用 job.get 查询。state 为 completed 只表示调用正常结束，\
              业务是否达成看 Job 里的 verification；启动原生子任务的核验只代表已交接，不代表该任务跑完。\
              用户只要求启动或交接配置组时，用此工具调用 bgi.run_script_group 或 bgi.run_script_groups，\
              按描述组织参数并保持 waitForCompletion=false。\
@@ -587,9 +591,9 @@ fn tools() -> Result<Vec<Tool>, ErrorData> {
             "run_script_groups",
             "按顺序运行配置组并等待",
             "只用于用户明确要求等待结果或定时任务绑定。把多个已存在的 BetterGI 配置组按顺序\
-             合成一份统一进度计划执行，等待桥返回任务终态。仅要求启动或提交计划时，用 api.invoke \
+             合成一份统一进度计划执行，等待插件返回任务终态。仅要求启动或提交计划时，用 api.invoke \
              调用 bgi.run_script_groups 并保持 waitForCompletion=false。\
-             waitForCompletion 由本工具固定为 true。返回的是桥的 Job 结果：state 为 completed \
+             waitForCompletion 由本工具固定为 true。返回的是插件的 Job 结果：state 为 completed \
              只表示调用正常结束，业务是否达成看 verification。",
             json!({
                 "type": "object",
@@ -615,13 +619,13 @@ fn tools() -> Result<Vec<Tool>, ErrorData> {
             "close_game",
             "退出原神",
             "结束原神游戏进程：先请求正常关闭，5 秒未退再结束进程。BetterGI 本身继续运行。\
-             等待桥返回任务终态，返回的是桥的 Job 结果。",
+             等待插件返回任务终态，返回的是插件的 Job 结果。",
             json!({ "type": "object", "properties": {}, "additionalProperties": false }),
         )?,
         tool(
             "close_tool",
             "关闭 BetterGI",
-            "定时收尾用：关闭当前已连接的 BetterGI 本身。不接受参数；目标只取自已认证桥的 /info，\
+            "定时收尾用：关闭当前已连接的 BetterGI 本身。不接受参数；目标只取自已验证连接的 /info，\
              核对进程是官方 BetterGI.exe 后只向它的窗口请求关闭，并等到该进程确实退出才返回 \
              closed=true。不能确认退出、权限不足或来源不可信时返回失败，不强制结束进程。",
             json!({ "type": "object", "properties": {}, "additionalProperties": false }),
@@ -679,7 +683,7 @@ fn tools() -> Result<Vec<Tool>, ErrorData> {
             "recovery.restore",
             "恢复配置",
             "把配置恢复到指定变更记录：按 planId 执行已预览的恢复计划，或按 changeId 与 \
-             recordVersion 直接恢复。返回桥的处理结果。",
+             recordVersion 直接恢复。返回插件的处理结果。",
             json!({
                 "type": "object",
                 "properties": {
@@ -716,7 +720,7 @@ fn can_prepare(description: &Value) -> bool {
 }
 
 impl BgiProvider {
-    /// 只读调用按原语义返回桥的同步结果或受理回执，不等待 Job。
+    /// 只读调用按原语义返回插件的同步结果或受理回执，不等待 Job。
     async fn invoke(
         &self,
         conn: &Connection,
@@ -750,7 +754,7 @@ impl BgiProvider {
     }
 
     /// 写入调用：提交一次，回执带 jobId 时等到桥的 Job 终态并附上本次执行标记。
-    /// 返回的是桥的 Job，不重新提交，也不把受理或其中的核验说成任务完成。
+    /// 返回的是插件的 Job，不重新提交，也不把受理或其中的核验说成任务完成。
     async fn invoke_write(
         &self,
         conn: &Connection,
@@ -974,7 +978,7 @@ impl BgiProvider {
             Some(job) => Ok(job),
             // 这个工具声明等待到完成，没有 jobId 就等不到，不能把受理当结果。
             None => Err(Failure::business(format!(
-                "桥已受理 {id}，但受理回执没有 jobId，无法等待终态"
+                "插件已受理 {id}，但受理回执没有 jobId，无法等待终态"
             ))),
         }
     }
@@ -1001,12 +1005,12 @@ impl BgiProvider {
                 .map(Some),
             None if status == 202 => Ok(Some(unconfirmed_execution(
                 None,
-                format!("桥已受理 {id}，但回执缺少 jobId，执行终态仍待核对。请勿重复提交。"),
+                format!("插件已受理 {id}，但回执缺少 jobId，执行终态仍待核对。请勿重复提交。"),
             ))),
             // 非受理状态的同步成功结果由调用方按原契约处理。
             None if is_success(status) => Ok(None),
             None => Err(Failure::business(format!(
-                "桥对 {id} 的回执没有 jobId（HTTP {status}）：{}",
+                "插件对 {id} 的回执没有 jobId（HTTP {status}）：{}",
                 conn.redact(body_text(accepted))
             ))),
         }?;
@@ -1131,8 +1135,11 @@ impl BgiProvider {
                 .get("cancellationRequested")
                 .and_then(Value::as_bool)
             {
-                Some(true) => "桥已受理取消请求".to_string(),
-                _ => format!("桥的取消回执未确认：{}", conn.redact(response.to_string())),
+                Some(true) => "插件已受理取消请求".to_string(),
+                _ => format!(
+                    "插件的取消回执未确认：{}",
+                    conn.redact(response.to_string())
+                ),
             },
             Err(e) => format!("取消请求失败：{}", conn.redact(e.message.clone())),
         };
@@ -1147,7 +1154,7 @@ impl BgiProvider {
             Some(job_id),
             format!(
                 "已取消等待。任务 {job_id} 尚未到终态（最后状态 {last_state}），{cancel_note}。\
-                 已开始的宿主命令可能继续运行，请用 job.get 查询终态，勿重复提交。"
+                 已开始的软件操作可能继续运行，请用 job.get 查询终态，勿重复提交。"
             ),
         ))
     }

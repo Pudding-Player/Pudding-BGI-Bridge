@@ -420,7 +420,7 @@ async fn preview(
     }
     let online = match conn {
         None => Err(Failure::business(
-            "本插件未连接 BetterGI 桥，无法在线预览逐项恢复；可先连接，或退出 BetterGI 后离线恢复。",
+            "尚未连接 BetterGI，无法在线预览逐项恢复；可先连接，或退出 BetterGI 后离线恢复。",
         )),
         Some(conn) => {
             match provider
@@ -435,9 +435,7 @@ async fn preview(
                 Ok((_, response)) => {
                     match response.get("result").filter(|result| result.is_object()) {
                         Some(result) => Ok(result.clone()),
-                        None => Err(Failure::business(
-                            "桥的在线预览没有返回结果，当前连接可能还不支持在线恢复。",
-                        )),
+                        None => Err(Failure::business("未取得预览结果，请重新连接后再试。")),
                     }
                 }
                 Err(e) => Err(e),
@@ -482,7 +480,7 @@ async fn restore_online(
 ) -> Result<Value, Failure> {
     let Some(conn) = conn else {
         return Err(Failure::business(
-            "本插件未连接 BetterGI 桥，无法在线恢复；可先连接，或退出 BetterGI 后离线恢复。",
+            "尚未连接 BetterGI，无法在线恢复；可先连接，或退出 BetterGI 后离线恢复。",
         )
         .before_dispatch());
     };
@@ -516,7 +514,7 @@ async fn restore_online(
         .map(str::to_owned)
     else {
         return Err(Failure::business(format!(
-            "桥没有给出恢复任务，结果未确认：{}；不要重复提交，请重新预览。",
+            "插件没有返回恢复任务，结果未确认：{}；不要重复提交，请重新预览。",
             conn.redact(body_text(&accepted))
         )));
     };
@@ -553,7 +551,7 @@ async fn restore_online(
             conn.redact(
                 job["error"]
                     .as_str()
-                    .unwrap_or("桥没有给出原因")
+                    .unwrap_or("插件未说明原因")
                     .to_string()
             )
         ))),

@@ -79,9 +79,7 @@ fn bridge_dir() -> Result<PathBuf, Failure> {
             return Ok(candidate);
         }
     }
-    Err(Failure::business(
-        "BetterGI 的连接组件不完整，请重新安装 Pudding。",
-    ))
+    Err(Failure::business("BetterGI 插件不完整，请重新安装插件。"))
 }
 
 /// 读取桥的 /info 并认协议：protocolVersion 为 "1" 且带 instanceId 才算可用的 BetterGI 桥。
@@ -118,7 +116,7 @@ fn supports_control(info: &Value) -> bool {
 async fn set_enabled(conn: &Connection, info: &Value, enabled: bool) -> Result<(), Failure> {
     if !supports_control(info) {
         return Err(Failure::business(
-            "当前连接组件不支持切换连接状态，请退出 BetterGI 后重新连接。",
+            "当前插件不支持断开后直接重连，请重启 BetterGI 后再连接。",
         ));
     }
     let url = super::endpoint(&conn.base, &["bridge", "v1", "control"], &[])?;
@@ -181,7 +179,7 @@ pub(crate) async fn disconnect() -> Result<Value, Failure> {
             return Ok(json!({
                 "connected": false,
                 "changed": false,
-                "reason": format!("BetterGI 的连接组件未响应（{}）。", e.message),
+                "reason": format!("BetterGI 未响应（{}）。", e.message),
             }));
         }
     };
@@ -192,7 +190,7 @@ pub(crate) async fn disconnect() -> Result<Value, Failure> {
         "enabled": false,
         "instanceId": info["instanceId"],
         // 桥仍驻留在 BetterGI 进程里；完全卸下需要退出 BetterGI。
-        "note": "已断开连接。退出 BetterGI 后将卸载连接组件。",
+        "note": "已断开连接。",
     }))
 }
 
@@ -260,15 +258,13 @@ fn close_target(info: &Value) -> Result<(String, u32), Failure> {
         .get("instanceId")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| Failure::business("桥没有报告 instanceId，无法确定要关闭的 BetterGI"))?;
+        .ok_or_else(|| Failure::business("无法确认要关闭的 BetterGI，请手动退出。"))?;
     let pid = info
         .get("processId")
         .and_then(Value::as_u64)
         .filter(|pid| *pid > 0 && *pid <= u64::from(u32::MAX))
         .map(|pid| pid as u32)
-        .ok_or_else(|| {
-            Failure::business("桥没有报告有效的 processId，无法确定要关闭的 BetterGI")
-        })?;
+        .ok_or_else(|| Failure::business("无法确认要关闭的 BetterGI，请手动退出。"))?;
     Ok((instance_id.to_owned(), pid))
 }
 
@@ -333,7 +329,9 @@ fn host_image(pid: u32) -> Result<(std::os::windows::io::OwnedHandle, PathBuf), 
         .and_then(|name| name.to_str())
         .is_some_and(|name| name.eq_ignore_ascii_case(HOST_PROCESS));
     if !is_host {
-        return Err(Failure::business("桥报告的进程不是 BetterGI.exe"));
+        return Err(Failure::business(
+            "当前连接的程序不是 BetterGI，已取消关闭。",
+        ));
     }
     Ok((handle, image))
 }
@@ -448,9 +446,7 @@ impl HostProcess {
 fn host_executable(raw: &str) -> Result<PathBuf, Failure> {
     let path = PathBuf::from(raw);
     if !path.is_absolute() {
-        return Err(Failure::usage(
-            "bettergiPath 必须是 BetterGI 安装目录的绝对路径",
-        ));
+        return Err(Failure::usage("请选择 BetterGI 的安装目录。"));
     }
     let is_exe = path
         .file_name()
@@ -463,28 +459,67 @@ fn host_executable(raw: &str) -> Result<PathBuf, Failure> {
     };
     let attributes = std::fs::symlink_metadata(&executable).map_err(|_| {
         Failure::usage(format!(
-            "bettergiPath 下没有找到 {}，不会启动任何程序",
+            "在所选目录未找到 {}，请检查安装位置。",
             HOST_PROCESS
         ))
     })?;
     if !attributes.is_file() || attributes.file_type().is_symlink() {
-        return Err(Failure::usage(
-            "bettergiPath 指向的 BetterGI.exe 不是普通文件，不会启动任何程序",
-        ));
+        return Err(Failure::usage("请重新选择 BetterGI 的安装目录。"));
     }
     Ok(executable)
+}
+
+/// 旧版的后台启动开关只作为这个插件的缺省值。限定到同一安装和用户目录，
+/// 只反序列化该布尔值，不传递或改写用户配置的其他内容。
+pub(crate) fn previous_silent_launch() -> bool {
+    #[derive(serde::Deserialize)]
+    struct Previous {
+        bridge: Option<Startup>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Startup {
+        #[serde(rename = "launchSilently")]
+        silent: bool,
+    }
+    fn read() -> Option<bool> {
+        let root = legacy_root()?;
+        let user = root.join("user");
+        let data = data_dir().ok()?;
+        let expected = user.join("data/plugins/bgi");
+        if data != expected && data.canonicalize().ok()? != expected.canonicalize().ok()? {
+            return None;
+        }
+        let path = user.join("config.json");
+        let attr = std::fs::symlink_metadata(&path).ok()?;
+        if !attr.is_file()
+            || attr.len() > LEGACY_FILE_LIMIT as u64
+            || path.canonicalize().ok()? != root.canonicalize().ok()?.join("user/config.json")
+        {
+            return None;
+        }
+        let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+        Some(
+            serde_json::from_reader::<_, Previous>(file)
+                .ok()?
+                .bridge?
+                .silent,
+        )
+    }
+    static PREVIOUS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *PREVIOUS.get_or_init(|| read().unwrap_or(false))
 }
 
 pub(crate) async fn connect(args: &Map<String, Value>) -> Result<Value, Failure> {
     let bettergi_path = arg_str(args, "bettergiPath")?;
     let start_requested = arg_bool(args, "startIfNotRunning")?.unwrap_or(false);
-    if args
-        .keys()
-        .any(|key| !matches!(key.as_str(), "bettergiPath" | "startIfNotRunning"))
-    {
-        return Err(Failure::usage(
-            "connection.connect 只接受 bettergiPath 与 startIfNotRunning",
-        ));
+    let silent = arg_bool(args, "launchSilently")?.unwrap_or_else(previous_silent_launch);
+    if args.keys().any(|key| {
+        !matches!(
+            key.as_str(),
+            "bettergiPath" | "startIfNotRunning" | "launchSilently"
+        )
+    }) {
+        return Err(Failure::usage("连接选项有误，请更新插件后重试。"));
     }
     let supplied = match &bettergi_path {
         Some(raw) => Some(host_executable(raw)?),
@@ -541,7 +576,7 @@ pub(crate) async fn connect(args: &Map<String, Value>) -> Result<Value, Failure>
     let mut listen_changed = false;
     if !port_free(port) {
         // 端口被别的程序或旧桥占着：宿主在运行才换端口，否则注入了也监听不上。
-        if !host_running(&source, &user_dir).await? {
+        if !start_requested && !host_running(&source, &user_dir).await? {
             return Err(Failure::business(format!(
                 "监听端口 {port} 已被占用，且没有检测到正在运行的 BetterGI。\
                  请先启动 BetterGI，或关闭占用该端口的程序后重试。"
@@ -558,11 +593,9 @@ pub(crate) async fn connect(args: &Map<String, Value>) -> Result<Value, Failure>
             false
         } else {
             let executable = executable.as_deref().ok_or_else(|| {
-                Failure::usage(
-                    "startIfNotRunning 需要 BetterGI.exe：请先手动启动一次 BetterGI，或给出 bettergiPath。",
-                )
+                Failure::usage("还没有可用的启动路径。请先打开 BetterGI，再点击“连接”。")
             })?;
-            launch_host(executable, &source, &user_dir).await?;
+            launch_host(executable, &source, &user_dir, silent).await?;
             true
         }
     } else {
@@ -585,11 +618,9 @@ pub(crate) async fn connect(args: &Map<String, Value>) -> Result<Value, Failure>
 
     // 注入器退出只表示加载线程结束；桥是否就绪由 /info 确认。
     let started = Instant::now();
-    let mut last_error = String::new();
     let info = loop {
-        match live_info(&conn.probe()).await {
-            Ok(info) => break Some(info),
-            Err(e) => last_error = e.message,
+        if let Ok(info) = live_info(&conn.probe()).await {
+            break Some(info);
         }
         if started.elapsed() >= INFO_WAIT {
             break None;
@@ -597,9 +628,9 @@ pub(crate) async fn connect(args: &Map<String, Value>) -> Result<Value, Failure>
         tokio::time::sleep(INFO_POLL).await;
     };
     let Some(info) = info else {
-        return Err(Failure::business(format!(
-            "注入器已完成，但 20 秒内没有得到桥的响应：{last_error}。请退出 BetterGI 后重试。"
-        )));
+        return Err(Failure::business(
+            "BetterGI 未响应，请重启 BetterGI 后重新连接。",
+        ));
     };
     set_enabled(&conn, &info, true).await?;
     if let Some(path) = host_path_to_remember(executable.as_deref(), &conn, &info).await
@@ -644,7 +675,7 @@ pub(crate) fn read_settings(data: &Path, source: &Path) -> Result<Value, Failure
     if own.is_file() {
         return parse_settings(
             &std::fs::read_to_string(&own)
-                .map_err(|e| Failure::business(format!("无法读取 {CONFIG_FILE}：{e}")))?,
+                .map_err(|_| Failure::business("无法读取 BetterGI 的连接设置，请检查文件权限。"))?,
         );
     }
     for legacy in legacy_configs() {
@@ -663,20 +694,19 @@ pub(crate) fn read_settings(data: &Path, source: &Path) -> Result<Value, Failure
     if template.is_file() {
         return parse_settings(
             &std::fs::read_to_string(&template)
-                .map_err(|e| Failure::business(format!("无法读取 {CONFIG_TEMPLATE}：{e}")))?,
+                .map_err(|_| Failure::business("无法读取插件的默认设置，请重新安装插件。"))?,
         );
     }
     Ok(json!({}))
 }
 
 fn parse_settings(raw: &str) -> Result<Value, Failure> {
-    let mut value: Value = serde_json::from_str(raw).map_err(|e| {
-        Failure::business(format!("{CONFIG_FILE} 无法解析：{e}；请修复或删除它后重试"))
-    })?;
+    let mut value: Value = serde_json::from_str(raw)
+        .map_err(|_| Failure::business("BetterGI 的连接设置已损坏，请检查设置后重新连接。"))?;
     if !value.is_object() {
-        return Err(Failure::business(format!(
-            "{CONFIG_FILE} 不是 JSON 对象；请修复或删除它后重试"
-        )));
+        return Err(Failure::business(
+            "BetterGI 的连接设置无效，请检查设置后重新连接。",
+        ));
     }
     // 说明键不带回写到数据目录。
     value
@@ -767,7 +797,7 @@ fn current_token(settings: &Value) -> Option<String> {
 
 fn write_settings(path: &Path, settings: &Value) -> Result<(), Failure> {
     let mut text = serde_json::to_string_pretty(settings)
-        .map_err(|e| Failure::business(format!("{CONFIG_FILE} 无法序列化：{e}")))?;
+        .map_err(|_| Failure::business("无法保存 BetterGI 的连接设置。"))?;
     text.push('\n');
     let temporary = path.with_extension("json.tmp");
     let write = (|| -> std::io::Result<()> {
@@ -776,7 +806,7 @@ fn write_settings(path: &Path, settings: &Value) -> Result<(), Failure> {
     })();
     if let Err(e) = write {
         let _ = std::fs::remove_file(&temporary);
-        return Err(Failure::business(format!("无法写入 {CONFIG_FILE}：{e}")));
+        return Err(Failure::business(format!("无法保存连接设置：{e}")));
     }
     Ok(())
 }
@@ -815,7 +845,7 @@ fn fingerprint_name(source: &Path) -> Result<String, Failure> {
     for file in RUNTIME_FILES {
         hash = mix(hash, file.as_bytes());
         let bytes = std::fs::read(source.join(file))
-            .map_err(|e| Failure::business(format!("无法读取原生桥文件 {file}：{e}")))?;
+            .map_err(|e| Failure::business(format!("无法读取 BetterGI 插件文件 {file}：{e}")))?;
         hash = mix(hash, &bytes);
     }
     Ok(format!("{hash:016x}"))
@@ -904,7 +934,7 @@ async fn run_injector(
         .stderr(std::process::Stdio::piped());
     let mut child = command
         .spawn()
-        .map_err(|e| Failure::business(format!("无法启动 {INJECTOR}：{e}")))?;
+        .map_err(|_| Failure::business("无法启动 BetterGI 插件，请检查插件是否完整。"))?;
     let limit = if list_only { LIST_WAIT } else { INJECTOR_WAIT };
     let started = Instant::now();
     loop {
@@ -914,7 +944,7 @@ async fn run_injector(
             Err(e) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(Failure::business(format!("无法获知注入器的状态：{e}")));
+                return Err(Failure::business(format!("无法确认连接状态：{e}")));
             }
         }
         if started.elapsed() >= limit {
@@ -926,7 +956,7 @@ async fn run_injector(
     }
     let output = child
         .wait_with_output()
-        .map_err(|e| Failure::business(format!("无法读取注入器的结果：{e}")))?;
+        .map_err(|e| Failure::business(format!("无法确认连接结果：{e}")))?;
     let output_exited = output.status.code();
     // 列表行形如 "  PID 1234  [已提权]"：只认行首的 ASCII 部分，不依赖控制台代码页。
     let listed = String::from_utf8_lossy(&output.stdout)
@@ -957,17 +987,71 @@ async fn host_running(source: &Path, user_dir: &Path) -> Result<bool, Failure> {
     }
 }
 
-/// 显式启动用户给出的 BetterGI.exe，并等它的进程出现。
-async fn launch_host(executable: &Path, source: &Path, user_dir: &Path) -> Result<(), Failure> {
-    let directory = executable
-        .parent()
-        .ok_or_else(|| Failure::usage("bettergiPath 指向的 BetterGI 安装路径无效"))?;
+/// 仅设置本次新窗口的初始显示方式，不接触用户已有的窗口。
+fn start_application(executable: &Path, directory: &Path, silent: bool) -> std::io::Result<()> {
+    #[cfg(windows)]
+    if silent {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::{
+            Foundation::CloseHandle,
+            System::Threading::{
+                CreateProcessW, PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOW,
+            },
+            UI::WindowsAndMessaging::SW_HIDE,
+        };
+        let exe: Vec<_> = executable.as_os_str().encode_wide().chain([0]).collect();
+        let dir: Vec<_> = directory.as_os_str().encode_wide().chain([0]).collect();
+        let startup = STARTUPINFOW {
+            cb: std::mem::size_of::<STARTUPINFOW>() as u32,
+            dwFlags: STARTF_USESHOWWINDOW,
+            wShowWindow: SW_HIDE as u16,
+            ..Default::default()
+        };
+        let mut process = PROCESS_INFORMATION::default();
+        // 启动路径在连接前已校验。不给子进程传递命令行、可继承句柄或插件的标准流。
+        unsafe {
+            if CreateProcessW(
+                exe.as_ptr(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                std::ptr::null(),
+                0,
+                0,
+                std::ptr::null(),
+                dir.as_ptr(),
+                &startup,
+                &mut process,
+            ) == 0
+            {
+                return Err(std::io::Error::last_os_error());
+            }
+            CloseHandle(process.hThread);
+            CloseHandle(process.hProcess);
+        }
+        return Ok(());
+    }
+    #[cfg(not(windows))]
+    let _ = silent;
     std::process::Command::new(executable)
         .current_dir(directory)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
+        .map(|_| ())
+}
+
+/// 显式启动用户给出的 BetterGI.exe，并等它的进程出现。
+async fn launch_host(
+    executable: &Path,
+    source: &Path,
+    user_dir: &Path,
+    silent: bool,
+) -> Result<(), Failure> {
+    let directory = executable
+        .parent()
+        .ok_or_else(|| Failure::usage("BetterGI 安装位置无效，请重新选择。"))?;
+    start_application(executable, directory, silent)
         .map_err(|e| Failure::business(format!("启动 BetterGI 失败：{e}")))?;
     let started = Instant::now();
     while !host_running(source, user_dir).await? {
@@ -986,19 +1070,15 @@ async fn inject(dir: &Path, user_dir: &Path) -> Result<(), Failure> {
     let (code, _) = run_injector(dir, user_dir, false).await?;
     match code {
         Some(0) => Ok(()),
-        None => Err(Failure::business(
-            "注入器超时被终止，连接结果未确认。请重启 BetterGI 后再试。",
-        )),
+        None => Err(Failure::business("连接超时，请重启 BetterGI 后再试。")),
         Some(code) => Err(Failure::business(match code {
-            1 => "注入器没有接受连接参数。请重新安装 Pudding。",
+            1 => "连接设置无效，请更新 BetterGI 插件后重试。",
             2 => "需要管理员权限才能连接：请以管理员身份运行 Pudding 桌面端。",
-            3 | 4 => "原生桥文件不完整。请重新安装 Pudding。",
-            5 => {
-                "未能选定 BetterGI 进程：请先启动 BetterGI，保持仅一个实例，并确认 Pudding 具有管理员权限。"
-            }
-            6..=9 => "没能把桥载入 BetterGI。请确认 Pudding 以管理员身份运行，然后重试。",
+            3 | 4 => "BetterGI 插件不完整，请重新安装插件。",
+            5 => "请先打开 BetterGI，并确保只打开了一个窗口。",
+            6..=9 => "无法连接 BetterGI，请以管理员身份运行 Pudding 后重试。",
             10 => "连接超时。请重启 BetterGI 后再试。",
-            11 => "BetterGI 里已经加载过桥，但配置的地址上没有响应。请退出 BetterGI 后重新连接。",
+            11 => "BetterGI 没有响应，请重启 BetterGI 后再连接。",
             12 => "请使用 64 位的 BetterGI。",
             _ => "没能连上 BetterGI。请确认 BetterGI 已启动，然后重试。",
         })),
