@@ -1,6 +1,6 @@
 [package]
 name = "pudding-bgi-provider"
-version = "0.1.4"
+version = "0.1.4+6d13fcd"
 edition = "2024"
 
 # 独立于主仓工作区：本 crate 嵌在主仓检出内，须显式声明自身的 workspace 根
