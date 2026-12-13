@@ -8,6 +8,8 @@ mod connection_control;
 mod execution_guard;
 mod groups;
 mod recovery_control;
+#[cfg(windows)]
+mod tray_start;
 
 use std::{collections::HashMap, path::PathBuf, sync::Mutex, time::Duration};
 use tokio_util::sync::CancellationToken;

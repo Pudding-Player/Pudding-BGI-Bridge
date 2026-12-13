@@ -987,48 +987,18 @@ async fn host_running(source: &Path, user_dir: &Path) -> Result<bool, Failure> {
     }
 }
 
-/// 仅设置本次新窗口的初始显示方式，不接触用户已有的窗口。
-fn start_application(executable: &Path, directory: &Path, silent: bool) -> std::io::Result<()> {
+async fn start_application(
+    executable: &Path,
+    directory: &Path,
+    silent: bool,
+) -> std::io::Result<()> {
     #[cfg(windows)]
     if silent {
-        use std::os::windows::ffi::OsStrExt;
-        use windows_sys::Win32::{
-            Foundation::CloseHandle,
-            System::Threading::{
-                CreateProcessW, PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOW,
-            },
-            UI::WindowsAndMessaging::SW_HIDE,
-        };
-        let exe: Vec<_> = executable.as_os_str().encode_wide().chain([0]).collect();
-        let dir: Vec<_> = directory.as_os_str().encode_wide().chain([0]).collect();
-        let startup = STARTUPINFOW {
-            cb: std::mem::size_of::<STARTUPINFOW>() as u32,
-            dwFlags: STARTF_USESHOWWINDOW,
-            wShowWindow: SW_HIDE as u16,
-            ..Default::default()
-        };
-        let mut process = PROCESS_INFORMATION::default();
-        // 启动路径在连接前已校验。不给子进程传递命令行、可继承句柄或插件的标准流。
-        unsafe {
-            if CreateProcessW(
-                exe.as_ptr(),
-                std::ptr::null_mut(),
-                std::ptr::null(),
-                std::ptr::null(),
-                0,
-                0,
-                std::ptr::null(),
-                dir.as_ptr(),
-                &startup,
-                &mut process,
-            ) == 0
-            {
-                return Err(std::io::Error::last_os_error());
-            }
-            CloseHandle(process.hThread);
-            CloseHandle(process.hProcess);
-        }
-        return Ok(());
+        let exe = executable.to_owned();
+        let dir = directory.to_owned();
+        return tokio::task::spawn_blocking(move || super::tray_start::start(&exe, &dir))
+            .await
+            .map_err(std::io::Error::other)?;
     }
     #[cfg(not(windows))]
     let _ = silent;
@@ -1052,6 +1022,7 @@ async fn launch_host(
         .parent()
         .ok_or_else(|| Failure::usage("BetterGI 安装位置无效，请重新选择。"))?;
     start_application(executable, directory, silent)
+        .await
         .map_err(|e| Failure::business(format!("启动 BetterGI 失败：{e}")))?;
     let started = Instant::now();
     while !host_running(source, user_dir).await? {
