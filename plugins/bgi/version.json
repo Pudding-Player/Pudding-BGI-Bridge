@@ -1,5 +1,9 @@
 {
   "id": "bgi",
-  "version": "0.1.4+tray.2",
-  "releaseUrl": "https://github.com/Pudding-Player/Pudding-BGI-Bridge/releases"
+  "version": "0.1.5",
+  "releaseUrl": "https://cnb.cool/pudding-player/Pudding/-/releases/tag/bgi-v0.1.5",
+  "downloadUrl": "https://cnb.cool/pudding-player/Pudding/-/releases/download/bgi-v0.1.5/bgi-0.1.5-win-x64.zip",
+  "notes": [
+    "通过 CNB 检查和下载独立连接插件，保留现有连接设置。"
+  ]
 }
