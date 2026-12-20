@@ -1,0 +1,24 @@
+# 由 DSH 管理原有的 stdio 提供者和技能。路径相对于已安装的包解析。
+- insert:
+    - id: pudding-bgi
+      name: '@deepseek-ai/dsh-mcp-manager/server'
+      config:
+        serverName: bgi
+        transport: stdio
+        command: !!js >-
+          (r => r.resolve('pudding-bgi/' + r('pudding-bgi/.pudding-plugin/manifest.json').entry.run))
+          (process.getBuiltinModule('node:module').createRequire(baseUrl))
+        env:
+          PUDDING_PLUGIN_DATA_DIR: !!js dshHomePath('plugins', 'bgi')
+        toolCallTimeoutMs: !!js >-
+          process.getBuiltinModule('node:module').createRequire(baseUrl)('pudding-bgi/.pudding-plugin/manifest.json').entry.timeoutMs
+    - id: pudding-bgi-skills
+      name: '@deepseek-ai/dsh-skill-filesystem'
+      config:
+        providerName: pudding-bgi
+        includeDefaultRoots: false
+        watch: false
+        customSkillDirs: !!js >-
+          ((r, path) => r('pudding-bgi/.pudding-plugin/manifest.json').skills.map(dir =>
+          path.resolve(path.dirname(r.resolve('pudding-bgi/package.json')), dir)))
+          (process.getBuiltinModule('node:module').createRequire(baseUrl), process.getBuiltinModule('node:path'))

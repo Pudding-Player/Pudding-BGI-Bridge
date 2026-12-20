@@ -1,0 +1,26 @@
+{
+  "name": "pudding-bgi",
+  "version": "0.1.5",
+  "private": true,
+  "description": "BetterGI 连接插件，提供配置组、任务、设置、资源和配置恢复工具。",
+  "license": "GPL-3.0-only",
+  "os": ["win32"],
+  "cpu": ["x64"],
+  "files": [
+    ".pudding-plugin/manifest.json",
+    ".pudding-plugin/icon.png",
+    "cordis.patch.yml",
+    "pudding-bgi-provider.exe",
+    "bridge/BgiBridge.*",
+    "bridge/bridge.config.example.json",
+    "skills",
+    "resources",
+    "version.json"
+  ],
+  "dsh": {
+    "bundle": {
+      "platforms": ["win32"],
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
