@@ -16,7 +16,7 @@
   },
   "version": "0.1.5",
   "versionUrl": "https://cnb.cool/pudding-player/Pudding/-/git/raw/main/.github/updates/plugins/bgi.json",
-  "description": "开源的《原神》视觉辅助工具，支持自动拾取、剧情对话、钓鱼和地图追踪。",
+  "description": "让 AI 使用你的 BGI 内的全部功能",
   "skills": ["./skills"],
   "controls": {
     "status": "plugin.bgi.connection.status",

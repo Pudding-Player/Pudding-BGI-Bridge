@@ -2,7 +2,7 @@
   "name": "pudding-bgi",
   "version": "0.1.5",
   "private": true,
-  "description": "用一句话运行 BetterGI 的一条龙或配置组，随时查看进度、排查失败原因。",
+  "description": "让 AI 使用你的 BGI 内的全部功能",
   "icon": "./.pudding-plugin/icon.png",
   "main": "./dsh.mjs",
   "exports": {
