@@ -60,6 +60,26 @@ if ($LASTEXITCODE -ne 0) { throw '无法读取 npm 压缩包。' }
 $expected = @('package/package.json') + @($files.Keys | ForEach-Object { "package/$_" })
 $diff = Compare-Object -ReferenceObject $expected -DifferenceObject $contents -CaseSensitive
 if ($diff) { throw "npm 包与文件清单不匹配：$($diff.InputObject -join ', ')" }
+# 从实际上传的 tgz 中回读图标，避免只核对文件名或暂存目录。
+if ($pkg.icon -cne './.pudding-plugin/icon.png') { throw '插件图标入口不匹配。' }
+$start = [Diagnostics.ProcessStartInfo]::new('tar')
+$start.UseShellExecute = $false
+$start.CreateNoWindow = $true
+$start.RedirectStandardOutput = $true
+foreach ($arg in @('-xOzf', $archive, 'package/.pudding-plugin/icon.png')) {
+    $start.ArgumentList.Add($arg)
+}
+$reader = [Diagnostics.Process]::Start($start)
+try {
+    $iconHash = (Get-FileHash -InputStream $reader.StandardOutput.BaseStream -Algorithm SHA256).Hash
+    $reader.WaitForExit()
+    if ($reader.ExitCode -ne 0 -or $iconHash -ne (Get-FileHash -LiteralPath "$source/.pudding-plugin/icon.png").Hash) {
+        throw 'npm 包内图标与源码不一致，停止上传。'
+    }
+    Write-Host "已核对 $($pkg.name)@$($pkg.version) 的图标 SHA-256 $iconHash"
+} finally {
+    $reader.Dispose()
+}
 Write-Host "$archive  $($contents.Count) 个文件  SHA-256 $((Get-FileHash -LiteralPath $archive).Hash)"
 if ($env:GITHUB_ACTIONS -eq 'true') {
     "archive=dist/pudding-bgi-$($pkg.version).tgz" | Add-Content -LiteralPath $env:GITHUB_OUTPUT
