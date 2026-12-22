@@ -1,0 +1,68 @@
+name: publish-npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: 提交到 npm 暂存区，首次会公开占位版本。留空只预演。
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pudding-bgi-npm
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.repository == 'Pudding-Player/Pudding-BGI-Bridge' && github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    timeout-minutes: 40
+    env:
+      TEMP: ${{ github.workspace }}\target\tmp
+      TMP: ${{ github.workspace }}\target\tmp
+      TMPDIR: ${{ github.workspace }}\target\tmp
+      NODE_DISABLE_COMPILE_CACHE: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: New-Item -ItemType Directory -Path $env:TEMP -Force | Out-Null
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org/
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.22.0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: dtolnay/rust-toolchain@stable
+      - name: 编译 Windows x64 原生桥和提供程序
+        shell: cmd
+        run: bgi-bridge\build.cmd
+      - name: 组装并核对 npm 包
+        id: pack
+        run: ./scripts/pack-npm.ps1
+      - name: 预演上传
+        run: pnpm stage publish ./${{ steps.pack.outputs.archive }} --registry=https://registry.npmjs.org/ --access public --dry-run
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pudding-bgi-npm
+          path: ${{ steps.pack.outputs.archive }}
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+      - name: 提交到 npm，等待维护者在网页上批准
+        if: inputs.stage
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_STAGE_TOKEN }}
+        run: |
+          if (!$env:NODE_AUTH_TOKEN) { throw '请先配置 NPM_STAGE_TOKEN。' }
+          pnpm stage publish ./${{ steps.pack.outputs.archive }} --registry=https://registry.npmjs.org/ --access public
