@@ -35,8 +35,11 @@ foreach ($name in @('BgiBridge.Bootstrap.dll', 'BgiBridge.Injector.exe', 'BgiBri
                     'BgiBridge.Recovery.dll', 'BgiBridge.Recovery.deps.json', 'BgiBridge.Recovery.runtimeconfig.json')) {
     $files["bridge/$name"] = "$build/$name"
 }
-$assets = git -C $source ls-files -- 'skills/*.md' 'resources/*.json'
+$assets = git -C $source ls-files -- 'skills/*.md' 'resources/*.json' 'resources/dsh-skills/*/SKILL.md'
 if ($LASTEXITCODE -ne 0 -or !$assets) { throw '无法读取插件资源清单。' }
+foreach ($skill in 'bgi-assistant', 'bgi-operator', 'bgi-javascript') {
+    if ("resources/dsh-skills/$skill/SKILL.md" -cnotin $assets) { throw "缺少 DSH 技能：$skill" }
+}
 foreach ($name in $assets) { $files[$name] = "$source/$name" }
 foreach ($name in $files.Keys) {
     $file = Get-Item -LiteralPath $files[$name] -Force

@@ -1,10 +1,10 @@
 {
   "id": "bgi",
-  "version": "0.1.6",
-  "releaseUrl": "https://cnb.cool/pudding-player/Pudding/-/releases/tag/bgi-v0.1.6",
-  "downloadUrl": "https://cnb.cool/pudding-player/Pudding/-/releases/download/bgi-v0.1.6/bgi-0.1.6-win-x64.zip",
+  "version": "0.1.7",
+  "releaseUrl": "https://cnb.cool/pudding-player/Pudding/-/releases/tag/bgi-v0.1.7",
+  "downloadUrl": "https://cnb.cool/pudding-player/Pudding/-/releases/download/bgi-v0.1.7/bgi-0.1.7-win-x64.zip",
   "notes": [
-    "更新插件图标，布丁和助手头像左右并排，小尺寸下更容易辨认。",
-    "更新 BetterGI 插件简介。"
+    "修复在 DSH 中提到或使用 BetterGI 后，同一对话无法继续使用其他工具的问题。",
+    "DSH 按需加载 BetterGI 技能，普通对话不再自动加入操作指令。"
   ]
 }
